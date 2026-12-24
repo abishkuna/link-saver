@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:on_audio_query/on_audio_query.dart';
@@ -12,6 +15,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+const appVersion = '1.0.0';
+const githubRepo = 'abishkuna/link-saver';
 const media = ['mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'wav', 'jpg', 'jpeg', 'png'];
 
 // ── Language strings ──────────────────────────────────────────
@@ -25,7 +30,7 @@ class S {
     return tanglish;
   }
 
-  String get title => t('Link Saver', 'Link Saver', 'லிங்க் சேவர்');
+  String get title => t('Aira Music', 'Aira Music', 'ஐரா மியூசிக்');
   String get settings => t('Settings', 'Settings', 'அமைப்புகள்');
   String get login => t('Login', 'Login', 'உள்நுழை');
   String get logout => t('Logout', 'Logout', 'வெளியேறு');
@@ -132,25 +137,49 @@ class S {
   String get localBadge => t('Local', 'Local', 'உள்ளூர்');
   String get savedBadge => t('Saved', 'Saved', 'சேமிப்பு');
 
+  String get searchHint => t('Song thedu...', 'Search songs...', 'பாடல் தேடு...');
+  String get sortNewest => t('Newest', 'Newest', 'புதியது');
+  String get sortName => t('Name A-Z', 'Name A-Z', 'பெயர் A-Z');
+  String get sortSize => t('Size', 'Size', 'அளவு');
+  String get shuffleOn => t('Shuffle ON', 'Shuffle ON', 'ஷஃபிள் ON');
+  String get shuffleOff => t('Shuffle OFF', 'Shuffle OFF', 'ஷஃபிள் OFF');
+  String get repeatOff => t('Repeat OFF', 'Repeat OFF', 'ரிப்பீட் OFF');
+  String get repeatAll => t('Repeat All', 'Repeat All', 'அனைத்தும் ரிப்பீட்');
+  String get repeatOne => t('Repeat One', 'Repeat One', 'ஒன்று ரிப்பீட்');
+  String get sleepTimer => t('Sleep Timer', 'Sleep Timer', 'ஸ்லீப் டைமர்');
+  String get sleepOff => t('Off', 'Off', 'ஆஃப்');
+  String get sleepEndSong => t('End of song', 'End of song', 'பாடல் முடியும் வரை');
+  String get checkUpdate => t('Check for updates', 'Check for updates', 'அப்டேட் பார்');
+  String get upToDate => t('Already latest version', 'Already latest version', 'ஏற்கனவே சமீபத்திய பதிப்பு');
+  String get updateAvailable => t('Pudhu update irukku!', 'New update available!', 'புதிய அப்டேட் உள்ளது!');
+  String get updateNow => t('Update pannu', 'Update now', 'இப்போது அப்டேட் செய்');
+  String get updating => t('Update download aagudhu...', 'Downloading update...', 'அப்டேட் பதிவிறக்குகிறது...');
+  String get updateFail => t('Update download aagala', 'Update download failed', 'அப்டேட் பதிவிறக்கம் தோல்வி');
+
   String get plusHint => t('+ button amukki link podunga',
       'Tap + to add a link', '+ அழுத்தி இணைப்பை சேர்க்கவும்');
   String filesPlaylists(int f, int p) =>
       t('$f files, $p playlists', '$f files, $p playlists', '$f கோப்புகள், $p பிளேலிஸ்ட்கள்');
 }
 
-// ── Palette ───────────────────────────────────────────────────
+// ── Purple Palette ────────────────────────────────────────────
 class Palette {
   final bool dark;
   Palette(this.dark);
-  Color get bg => dark ? const Color(0xFF141416) : const Color(0xFFF4F4F6);
-  Color get card => dark ? const Color(0xFF202024) : const Color(0xFFFFFFFF);
-  Color get gold => dark ? const Color(0xFFCBA87C) : const Color(0xFFB8860B);
-  Color get artBg => dark ? const Color(0xFF3A322A) : const Color(0xFFEFE4D2);
-  Color get text => dark ? Colors.white : const Color(0xFF1A1A1A);
+  Color get bg => dark ? const Color(0xFF0F0D14) : const Color(0xFFF7F5FC);
+  Color get card => dark ? const Color(0xFF1C1726) : const Color(0xFFFFFFFF);
+  Color get accent => dark ? const Color(0xFFB388FF) : const Color(0xFF7C3AED);
+  Color get accentDeep => const Color(0xFF7C3AED);
+  Color get artBg => dark ? const Color(0xFF2B2040) : const Color(0xFFEDE7F6);
+  Color get text => dark ? Colors.white : const Color(0xFF1A1325);
   Color get sub => dark ? Colors.white60 : Colors.black54;
+  LinearGradient get grad => const LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [Color(0xFF7C3AED), Color(0xFFA855F7)]);
 }
 
-// ── Foreground Task callback ──────────────────────────────────
+// ── Foreground Task ───────────────────────────────────────────
 @pragma('vm:entry-point')
 void startCallback() {
   FlutterForegroundTask.setTaskHandler(TaskHandler());
@@ -171,8 +200,8 @@ class TaskHandler extends TaskHandler {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.example.link_saver.audio',
-    androidNotificationChannelName: 'Music Playback',
+    androidNotificationChannelId: 'com.example.aira_music.audio',
+    androidNotificationChannelName: 'Aira Music Playback',
     androidNotificationOngoing: true,
   );
   FlutterForegroundTask.initCommunicationPort();
@@ -198,12 +227,12 @@ class _AppState extends State<App> {
   Widget build(BuildContext context) {
     final p = Palette(dark);
     return MaterialApp(
-      title: 'Link Saver',
+      title: 'Aira Music',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: p.gold,
+          seedColor: p.accentDeep,
           brightness: dark ? Brightness.dark : Brightness.light,
           surface: p.bg,
         ),
@@ -232,12 +261,13 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   final link = TextEditingController();
+  final searchCtrl = TextEditingController();
   final player = AudioPlayer();
   final tick = ValueNotifier<int>(0);
   final query = OnAudioQuery();
 
-  List<File> files = [];       // app-இன் saved folder
-  List<File> localFiles = [];  // phone-ல உள்ள local songs
+  List<File> files = [];
+  List<File> localFiles = [];
   List<String> recent = [];
   Map<String, List<String>> playlists = {};
   List<File> queue = [];
@@ -251,10 +281,22 @@ class _HomeState extends State<Home> {
   String filter = 'All';
   int tab = 0;
 
+  // New features
+  bool shuffle = false;
+  int repeatMode = 0; // 0 off, 1 all, 2 one
+  Timer? sleepTimer;
+  int sleepMinutes = 0; // 0 off, -1 end of song
+  String search = '';
+  String sortBy = 'newest';
+
+  // Update
+  String? latestVersion;
+  String? latestApkUrl;
+  bool updating = false;
+  double? updateProgress;
+
   S get s => S(widget.lang);
   Palette get p => Palette(widget.dark);
-
-  // All playable files = saved + local
   List<File> get allFiles => [...files, ...localFiles];
 
   @override
@@ -269,15 +311,27 @@ class _HomeState extends State<Home> {
     _initForeground();
     start();
     player.processingStateStream.listen((st) {
-      if (st == ProcessingState.completed) skip(1);
+      if (st == ProcessingState.completed) {
+        if (sleepMinutes == -1) {
+          player.pause();
+          setState(() => sleepMinutes = 0);
+          return;
+        }
+        if (repeatMode == 2 && current != null) {
+          play(current!);
+        } else {
+          skip(1);
+        }
+      }
     });
+    Future.delayed(const Duration(seconds: 3), () => _checkUpdate(silent: true));
   }
 
   Future<void> _initForeground() async {
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
-        channelId: 'link_saver_bg',
-        channelName: 'Link Saver',
+        channelId: 'aira_music_bg',
+        channelName: 'Aira Music',
         channelDescription: 'Background service',
         channelImportance: NotificationChannelImportance.LOW,
         priority: NotificationPriority.LOW,
@@ -303,7 +357,7 @@ class _HomeState extends State<Home> {
         return;
       }
       await FlutterForegroundTask.startService(
-        notificationTitle: 'Link Saver running',
+        notificationTitle: 'Aira Music running',
         notificationText: 'Background service active',
         callback: startCallback,
       );
@@ -353,11 +407,134 @@ class _HomeState extends State<Home> {
     }
   }
 
+  Future<void> _checkUpdate({bool silent = false}) async {
+    if (!silent) say('Checking updates...');
+    try {
+      final res = await Dio().get(
+        'https://api.github.com/repos/$githubRepo/releases/latest',
+        options: Options(headers: {'User-Agent': 'AiraMusic'}),
+      );
+      final tag = (res.data['tag_name'] ?? '').toString().replaceAll('v', '');
+      final assets = res.data['assets'] as List? ?? [];
+      String? url;
+      for (final a in assets) {
+        if ((a['name'] ?? '').toString().endsWith('.apk')) {
+          url = a['browser_download_url'];
+          break;
+        }
+      }
+      if (tag.isNotEmpty && tag != appVersion && url != null) {
+        latestVersion = tag;
+        latestApkUrl = url;
+        if (mounted) showUpdateDialog();
+      } else if (!silent) {
+        say(s.upToDate);
+      }
+    } catch (_) {
+      if (!silent) say('Update check fail aachu');
+    }
+  }
+
+  void showUpdateDialog() => sheet((c) => Column(children: [
+        logo(64),
+        const SizedBox(height: 12),
+        Text(s.updateAvailable,
+            style: TextStyle(
+                color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Text('v$appVersion → v$latestVersion',
+            style: TextStyle(color: p.sub, fontSize: 14)),
+        const SizedBox(height: 16),
+        if (updating) ...[
+          LinearProgressIndicator(value: updateProgress, color: p.accent),
+          const SizedBox(height: 8),
+          Text(updateProgress == null
+              ? s.updating
+              : '${(updateProgress! * 100).toStringAsFixed(0)}%'),
+        ] else
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+                backgroundColor: p.accentDeep, foregroundColor: Colors.white),
+            onPressed: _downloadUpdate,
+            icon: const Icon(Icons.system_update),
+            label: Text(s.updateNow),
+          ),
+      ]));
+
+  Future<void> _downloadUpdate() async {
+    if (latestApkUrl == null) return;
+    final dir = await getTemporaryDirectory();
+    final path = '${dir.path}/aira_update_$latestVersion.apk';
+    setState(() {
+      updating = true;
+      updateProgress = 0;
+    });
+    try {
+      await Dio().download(latestApkUrl!, path, onReceiveProgress: (g, t) {
+        if (mounted && t > 0) setState(() => updateProgress = g / t);
+      });
+      setState(() => updating = false);
+      await OpenFilex.open(path);
+    } catch (_) {
+      setState(() => updating = false);
+      say(s.updateFail);
+    }
+  }
+
+  void setSleepTimer(int mins) {
+    sleepTimer?.cancel();
+    if (mins == 0) {
+      setState(() => sleepMinutes = 0);
+      say('Sleep timer OFF');
+      return;
+    }
+    if (mins == -1) {
+      setState(() => sleepMinutes = -1);
+      say('Song mudinjadhum pause aagum');
+      return;
+    }
+    setState(() => sleepMinutes = mins);
+    sleepTimer = Timer(Duration(minutes: mins), () {
+      player.pause();
+      if (mounted) setState(() => sleepMinutes = 0);
+    });
+    say('Sleep timer: $mins min');
+  }
+
+  void sleepDialog() => sheet((c) => Column(children: [
+        Text(s.sleepTimer,
+            style: TextStyle(
+                color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        for (final e in [
+          (0, s.sleepOff),
+          (15, '15 min'),
+          (30, '30 min'),
+          (60, '60 min'),
+          (-1, s.sleepEndSong),
+        ])
+          ListTile(
+            leading: Icon(
+              sleepMinutes == e.$1
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+              color: p.accent,
+            ),
+            title: Text(e.$2, style: TextStyle(color: p.text)),
+            onTap: () {
+              Navigator.pop(c);
+              setSleepTimer(e.$1);
+            },
+          ),
+      ]));
+
   @override
   void dispose() {
+    sleepTimer?.cancel();
     player.stop();
     player.dispose();
     link.dispose();
+    searchCtrl.dispose();
     tick.dispose();
     super.dispose();
   }
@@ -371,6 +548,8 @@ class _HomeState extends State<Home> {
       user = d['user'] ?? '';
       audioOnly = d['audioOnly'] ?? true;
       bgRunning = d['bgRunning'] ?? false;
+      shuffle = d['shuffle'] ?? false;
+      repeatMode = d['repeatMode'] ?? 0;
       recent = List<String>.from(d['recent'] ?? []);
       playlists = (d['playlists'] as Map? ?? {})
           .map((k, v) => MapEntry(k as String, List<String>.from(v)));
@@ -386,6 +565,8 @@ class _HomeState extends State<Home> {
       'user': user,
       'audioOnly': audioOnly,
       'bgRunning': bgRunning,
+      'shuffle': shuffle,
+      'repeatMode': repeatMode,
       'recent': recent,
       'playlists': playlists,
     }));
@@ -557,7 +738,7 @@ class _HomeState extends State<Home> {
           tag: MediaItem(
             id: f.path,
             title: title(f),
-            artist: 'Link Saver',
+            artist: 'Aira Music',
           ),
         ),
       );
@@ -569,8 +750,28 @@ class _HomeState extends State<Home> {
 
   void skip(int step) {
     if (queue.isEmpty || current == null) return;
+    if (shuffle && queue.length > 1) {
+      final rnd = Random();
+      int next = rnd.nextInt(queue.length);
+      while (queue[next].path == current!.path) {
+        next = rnd.nextInt(queue.length);
+      }
+      play(queue[next], queue);
+      return;
+    }
     final i = queue.indexWhere((f) => f.path == current!.path);
-    if (i >= 0) play(queue[(i + step) % queue.length], queue);
+    if (i < 0) return;
+    int nextIndex = i + step;
+    if (nextIndex >= queue.length) {
+      if (repeatMode == 0 && step > 0) {
+        player.pause();
+        return;
+      }
+      nextIndex = 0;
+    } else if (nextIndex < 0) {
+      nextIndex = queue.length - 1;
+    }
+    play(queue[nextIndex], queue);
   }
 
   Future<String?> ask(String heading, [String value = '']) {
@@ -647,7 +848,7 @@ class _HomeState extends State<Home> {
           ),
         for (final name in playlists.keys)
           ListTile(
-            leading: const Icon(Icons.playlist_add),
+            leading: Icon(Icons.playlist_add, color: p.accent),
             title: Text('$name${s.addToPlaylist}'),
             onTap: () {
               final added = !playlists[name]!.contains(id(f));
@@ -659,7 +860,7 @@ class _HomeState extends State<Home> {
             },
           ),
         ListTile(
-          leading: const Icon(Icons.delete_outline),
+          leading: Icon(Icons.delete_outline, color: p.accent),
           title: Text(s.delete),
           onTap: () {
             Navigator.pop(c);
@@ -675,17 +876,18 @@ class _HomeState extends State<Home> {
           decoration: InputDecoration(
             labelText: s.linkLabel,
             suffixIcon: IconButton(
-                onPressed: paste, icon: Icon(Icons.paste, color: p.gold)),
+                onPressed: paste, icon: Icon(Icons.paste, color: p.accent)),
           ),
         ),
         SwitchListTile(
           title: Text(s.audioOnlyLabel),
+          activeColor: p.accent,
           value: audioOnly,
           onChanged:
               token == null ? (v) => setState(() => audioOnly = v) : null,
         ),
         if (token != null) ...[
-          LinearProgressIndicator(value: progress),
+          LinearProgressIndicator(value: progress, color: p.accent),
           const SizedBox(height: 8),
           Text(progress == null
               ? s.downloading
@@ -694,6 +896,9 @@ class _HomeState extends State<Home> {
               onPressed: () => token?.cancel(), child: Text(s.cancel)),
         ] else
           FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: p.accentDeep,
+                  foregroundColor: Colors.white),
               onPressed: () {
                 setState(() => message = '');
                 download();
@@ -710,7 +915,11 @@ class _HomeState extends State<Home> {
   void settings() => sheet((c) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(s.settings, style: Theme.of(c).textTheme.titleLarge),
+          Row(children: [
+            logo(36),
+            const SizedBox(width: 10),
+            Text(s.settings, style: Theme.of(c).textTheme.titleLarge),
+          ]),
           const SizedBox(height: 16),
           Text(s.language,
               style: TextStyle(color: p.sub, fontWeight: FontWeight.w600)),
@@ -726,7 +935,7 @@ class _HomeState extends State<Home> {
                 widget.lang == e.$1
                     ? Icons.radio_button_checked
                     : Icons.radio_button_unchecked,
-                color: p.gold,
+                color: p.accent,
               ),
               title: Text(e.$2),
               onTap: () {
@@ -748,7 +957,7 @@ class _HomeState extends State<Home> {
                 widget.dark == e.$1
                     ? Icons.radio_button_checked
                     : Icons.radio_button_unchecked,
-                color: p.gold,
+                color: p.accent,
               ),
               title: Text(e.$3),
               onTap: () {
@@ -759,6 +968,7 @@ class _HomeState extends State<Home> {
           const Divider(),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            activeColor: p.accent,
             title: Text(s.bgRun),
             subtitle: Text(s.bgRunSub),
             value: bgRunning,
@@ -769,7 +979,7 @@ class _HomeState extends State<Home> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.picture_in_picture_alt, color: p.gold),
+            leading: Icon(Icons.picture_in_picture_alt, color: p.accent),
             title: Text(s.overlayPerm),
             subtitle: Text(s.overlaySub),
             onTap: _requestOverlayPermission,
@@ -777,7 +987,7 @@ class _HomeState extends State<Home> {
           const Divider(),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.folder_open, color: p.gold),
+            leading: Icon(Icons.folder_open, color: p.accent),
             title: Text(s.loadLocal),
             subtitle: Text(s.localSongs),
             onTap: () async {
@@ -787,6 +997,7 @@ class _HomeState extends State<Home> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            activeColor: p.accent,
             title: Text(s.ytDefaultAudio),
             value: audioOnly,
             onChanged: (v) {
@@ -796,7 +1007,7 @@ class _HomeState extends State<Home> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.history, color: p.gold),
+            leading: Icon(Icons.history, color: p.accent),
             title: Text(s.clearRecent),
             onTap: () {
               setState(() => recent.clear());
@@ -804,18 +1015,67 @@ class _HomeState extends State<Home> {
               Navigator.pop(c);
             },
           ),
+          const Divider(),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.system_update, color: p.accent),
+            title: Text(s.checkUpdate),
+            subtitle: Text('v$appVersion'),
+            onTap: () {
+              Navigator.pop(c);
+              _checkUpdate(silent: false);
+            },
+          ),
         ],
       ));
+
+  Widget logo(double size) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          gradient: p.grad,
+          borderRadius: BorderRadius.circular(size / 4),
+          boxShadow: [
+            BoxShadow(
+                color: p.accent.withOpacity(0.35),
+                blurRadius: 8,
+                offset: const Offset(0, 3)),
+          ],
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Text(
+              'A',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: size * 0.55,
+                fontWeight: FontWeight.w900,
+                height: 1,
+              ),
+            ),
+            Positioned(
+              right: size * 0.14,
+              bottom: size * 0.12,
+              child: Icon(
+                Icons.music_note,
+                color: Colors.white.withOpacity(0.9),
+                size: size * 0.32,
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget art(File? f, double size) => Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
             color: p.artBg,
-            borderRadius: BorderRadius.circular(size / 8)),
+            borderRadius: BorderRadius.circular(size / 6)),
         child: Icon(
             f == null || isAudio(f) ? Icons.music_note : Icons.movie,
-            color: p.gold,
+            color: p.accent,
             size: size / 2),
       );
 
@@ -825,9 +1085,9 @@ class _HomeState extends State<Home> {
           final on = snap.data ?? false;
           return IconButton(
               iconSize: size,
-              color: p.text,
+              color: p.accent,
               onPressed: () => on ? player.pause() : player.play(),
-              icon: Icon(on ? Icons.pause : Icons.play_arrow));
+              icon: Icon(on ? Icons.pause_circle_filled : Icons.play_circle_fill));
         },
       );
 
@@ -835,15 +1095,36 @@ class _HomeState extends State<Home> {
         final f = current;
         if (f == null) return const SizedBox();
         return Column(children: [
-          art(f, 240),
-          const SizedBox(height: 24),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: s.sleepTimer,
+                onPressed: sleepDialog,
+                icon: Icon(
+                  sleepMinutes != 0
+                      ? Icons.timer
+                      : Icons.timer_outlined,
+                  color: sleepMinutes != 0 ? p.accent : p.sub,
+                ),
+              ),
+            ],
+          ),
+          art(f, 220),
+          const SizedBox(height: 16),
           Text(title(f),
               maxLines: 2,
               textAlign: TextAlign.center,
               style: Theme.of(c)
                   .textTheme
                   .titleLarge
-                  ?.copyWith(color: p.text)),
+                  ?.copyWith(color: p.text, fontWeight: FontWeight.w700)),
+          if (sleepMinutes > 0)
+            Text('Timer: $sleepMinutes min',
+                style: TextStyle(color: p.accent, fontSize: 12)),
+          if (sleepMinutes == -1)
+            Text(s.sleepEndSong,
+                style: TextStyle(color: p.accent, fontSize: 12)),
           StreamBuilder<Duration>(
             stream: player.positionStream,
             builder: (c, snap) {
@@ -854,24 +1135,46 @@ class _HomeState extends State<Home> {
               return Slider(
                   value: pos,
                   max: max,
-                  activeColor: p.gold,
+                  activeColor: p.accent,
                   onChanged: (v) =>
                       player.seek(Duration(milliseconds: v.round())));
             },
           ),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             IconButton(
-                iconSize: 40,
+              tooltip: shuffle ? s.shuffleOn : s.shuffleOff,
+              color: shuffle ? p.accent : p.sub,
+              onPressed: () {
+                setState(() => shuffle = !shuffle);
+                save();
+              },
+              icon: const Icon(Icons.shuffle),
+            ),
+            IconButton(
+                iconSize: 36,
                 color: p.text,
                 onPressed: () => skip(-1),
                 icon: const Icon(Icons.skip_previous)),
             playButton(60),
             IconButton(
-                iconSize: 40,
+                iconSize: 36,
                 color: p.text,
                 onPressed: () => skip(1),
                 icon: const Icon(Icons.skip_next)),
+            IconButton(
+              tooltip: repeatMode == 0
+                  ? s.repeatOff
+                  : (repeatMode == 1 ? s.repeatAll : s.repeatOne),
+              color: repeatMode == 0 ? p.sub : p.accent,
+              onPressed: () {
+                setState(() => repeatMode = (repeatMode + 1) % 3);
+                save();
+              },
+              icon: Icon(
+                  repeatMode == 2 ? Icons.repeat_one : Icons.repeat),
+            ),
           ]),
+          const SizedBox(height: 8),
         ]);
       });
 
@@ -883,7 +1186,7 @@ class _HomeState extends State<Home> {
       title: Text(title(f),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: p.text)),
+          style: TextStyle(color: p.text, fontWeight: FontWeight.w500)),
       subtitle: Text(
           '${(f.lengthSync() / 1048576).toStringAsFixed(1)} MB${isLocal ? ' · ${s.localBadge}' : ''}',
           style: TextStyle(color: p.sub)),
@@ -899,7 +1202,7 @@ class _HomeState extends State<Home> {
         child: Text(text,
             style: TextStyle(
                 fontSize: 20,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 color: p.text)),
       );
 
@@ -916,7 +1219,10 @@ class _HomeState extends State<Home> {
               Card(
                 color: p.card,
                 margin: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
                 child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
                   onTap: () => sheet((c) {
                     final songs = pick(playlists[e.key] ?? []);
                     return Column(children: [
@@ -945,12 +1251,22 @@ class _HomeState extends State<Home> {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          art(null, 64),
+                          Container(
+                            width: 64,
+                            height: 64,
+                            decoration: BoxDecoration(
+                              gradient: p.grad,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(Icons.queue_music,
+                                color: Colors.white, size: 32),
+                          ),
                           const Spacer(),
                           Text(e.key,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.text)),
+                              style: TextStyle(
+                                  color: p.text, fontWeight: FontWeight.w600)),
                           Text(s.songs(e.value.length),
                               style: TextStyle(color: p.sub)),
                         ]),
@@ -960,14 +1276,63 @@ class _HomeState extends State<Home> {
           ],
         );
 
+  List<File> get filteredLibrary {
+    var list = List<File>.from(allFiles);
+    if (search.trim().isNotEmpty) {
+      final q = search.toLowerCase();
+      list = list.where((f) => title(f).toLowerCase().contains(q)).toList();
+    }
+    if (sortBy == 'name') {
+      list.sort((a, b) =>
+          title(a).toLowerCase().compareTo(title(b).toLowerCase()));
+    } else if (sortBy == 'size') {
+      list.sort((a, b) => b.lengthSync().compareTo(a.lengthSync()));
+    } else {
+      list.sort(
+          (a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+    }
+    return list;
+  }
+
   List<Widget> page() {
     final played = pick(recent);
     if (tab == 1) {
+      final lib = filteredLibrary;
       return [
         heading(s.library),
-        if (allFiles.isEmpty)
+        TextField(
+          controller: searchCtrl,
+          onChanged: (v) => setState(() => search = v),
+          decoration: InputDecoration(
+            hintText: s.searchHint,
+            prefixIcon: Icon(Icons.search, color: p.accent),
+            suffixIcon: search.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.clear),
+                    onPressed: () {
+                      searchCtrl.clear();
+                      setState(() => search = '');
+                    })
+                : null,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [
+          for (final e in [
+            ('newest', s.sortNewest),
+            ('name', s.sortName),
+            ('size', s.sortSize),
+          ])
+            ChoiceChip(
+                label: Text(e.$2),
+                selected: sortBy == e.$1,
+                selectedColor: p.accent,
+                onSelected: (_) => setState(() => sortBy = e.$1)),
+        ]),
+        const SizedBox(height: 8),
+        if (lib.isEmpty)
           Text(s.plusHint, style: TextStyle(color: p.sub)),
-        for (final f in allFiles) row(f),
+        for (final f in lib) row(f),
       ];
     }
     if (tab == 2) {
@@ -976,6 +1341,9 @@ class _HomeState extends State<Home> {
         grid(),
         const SizedBox(height: 12),
         OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+                foregroundColor: p.accent,
+                side: BorderSide(color: p.accent)),
             onPressed: newPlaylist,
             icon: const Icon(Icons.add),
             label: Text(s.newPlaylist)),
@@ -986,9 +1354,9 @@ class _HomeState extends State<Home> {
         heading(s.me),
         ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.person, color: p.gold),
+          leading: Icon(Icons.person, color: p.accent),
           title: Text(user.isEmpty ? s.notLoggedIn : user,
-              style: TextStyle(color: p.text)),
+              style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
           subtitle: Text(s.filesPlaylists(files.length, playlists.length),
               style: TextStyle(color: p.sub)),
         ),
@@ -997,6 +1365,9 @@ class _HomeState extends State<Home> {
               style: TextStyle(color: p.sub, fontSize: 12)),
         const SizedBox(height: 8),
         OutlinedButton(
+            style: OutlinedButton.styleFrom(
+                foregroundColor: p.accent,
+                side: BorderSide(color: p.accent)),
             onPressed: user.isEmpty
                 ? login
                 : () {
@@ -1012,25 +1383,44 @@ class _HomeState extends State<Home> {
         .where((f) => filter == 'All' || (filter == 'Audio') == isAudio(f))
         .toList();
     return [
-      const SizedBox(height: 12),
-      Text(s.greet(hour), style: TextStyle(color: p.sub)),
-      Text(s.hello(user),
-          style: TextStyle(
-              fontSize: 26, fontWeight: FontWeight.w600, color: p.text)),
+      const SizedBox(height: 8),
+      Row(children: [
+        logo(40),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(s.greet(hour),
+                  style: TextStyle(color: p.sub, fontSize: 12)),
+              Text(s.hello(user),
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: p.text)),
+            ],
+          ),
+        ),
+      ]),
       const SizedBox(height: 16),
       if (last != null)
-        Card(
-          color: p.card,
-          margin: EdgeInsets.zero,
+        Container(
+          decoration: BoxDecoration(
+            gradient: p.grad,
+            borderRadius: BorderRadius.circular(18),
+          ),
           child: ListTile(
-            contentPadding: const EdgeInsets.all(16),
-            leading: art(last, 56),
+            contentPadding: const EdgeInsets.all(14),
+            leading: art(last, 52),
             title: Text(title(last),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: p.text)),
-            subtitle: Text(s.recentlyPlayed, style: TextStyle(color: p.sub)),
-            trailing: Icon(Icons.play_arrow, color: p.gold),
+                style: const TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w700)),
+            subtitle: Text(s.recentlyPlayed,
+                style: const TextStyle(color: Colors.white70)),
+            trailing: const Icon(Icons.play_circle_fill,
+                color: Colors.white, size: 34),
             onTap: () => play(last),
           ),
         ),
@@ -1044,6 +1434,7 @@ class _HomeState extends State<Home> {
           ChoiceChip(
               label: Text(e.$2),
               selected: filter == e.$1,
+              selectedColor: p.accent,
               onSelected: (_) => setState(() => filter = e.$1)),
       ]),
       heading(s.yourPlaylists),
@@ -1060,6 +1451,19 @@ class _HomeState extends State<Home> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: p.bg,
+        centerTitle: true,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            logo(26),
+            const SizedBox(width: 8),
+            Text(s.title,
+                style: TextStyle(
+                    color: p.text,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800)),
+          ],
+        ),
         leading: IconButton(
             tooltip: s.settings,
             onPressed: settings,
@@ -1074,8 +1478,8 @@ class _HomeState extends State<Home> {
       body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), children: page()),
       floatingActionButton: FloatingActionButton(
-          backgroundColor: p.gold,
-          foregroundColor: widget.dark ? const Color(0xFF141416) : Colors.white,
+          backgroundColor: p.accentDeep,
+          foregroundColor: Colors.white,
           tooltip: s.download,
           onPressed: addLink,
           child: const Icon(Icons.add)),
@@ -1083,18 +1487,20 @@ class _HomeState extends State<Home> {
         if (now != null)
           Material(
             color: p.card,
+            elevation: 8,
             child: ListTile(
               onTap: fullPlayer,
               leading: art(now, 40),
               title: Text(title(now),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.text)),
+                  style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
               trailing: playButton(30),
             ),
           ),
         NavigationBar(
           backgroundColor: p.card,
+          indicatorColor: p.accent.withOpacity(0.25),
           selectedIndex: tab,
           onDestinationSelected: (i) => setState(() => tab = i),
           destinations: [
@@ -1111,4 +1517,4 @@ class _HomeState extends State<Home> {
       ]),
     );
   }
-}              
+}
