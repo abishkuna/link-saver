@@ -1,0 +1,11 @@
+{
+  "active": true,
+  "id": "promo-1",
+  "label": "New App",
+  "title": "My new app is out!",
+  "message": "Tap here to check it out and download.",
+  "button": "Open",
+  "url": "https://github.com/abishkuna",
+  "image": "",
+  "dialog": false
+}
