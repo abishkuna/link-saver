@@ -11,7 +11,6 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
@@ -48,9 +47,11 @@ class S {
     if (h < 17) return t('Good afternoon,', 'Good afternoon,', 'மதிய வணக்கம்,');
     return t('Good evening,', 'Good evening,', 'மாலை வணக்கம்,');
   }
+
   String hello(String u) => u.isEmpty
       ? t('Hello', 'Hello', 'வணக்கம்')
       : t('Hello, $u', 'Hello, $u', 'வணக்கம், $u');
+
   String get recentlyPlayed =>
       t('Recently played', 'Recently played', 'சமீபத்தில் இயக்கியது');
   String get yourPlaylists =>
@@ -176,16 +177,19 @@ class Palette {
 
 @pragma('vm:entry-point')
 void startCallback() {
-  FlutterForegroundTask.setTaskHandler(TaskHandler());
+  FlutterForegroundTask.setTaskHandler(AiraTaskHandler());
 }
 
-class TaskHandler extends TaskHandler {
+class AiraTaskHandler extends TaskHandler {
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+
   @override
   void onRepeatEvent(DateTime timestamp) {}
+
   @override
   Future<void> onDestroy(DateTime timestamp) async {}
+
   @override
   void onReceiveData(Object data) {}
 }
@@ -231,7 +235,7 @@ class _AppState extends State<App> {
         ),
         scaffoldBackgroundColor: p.bg,
         appBarTheme: AppBarTheme(backgroundColor: p.bg, foregroundColor: p.text),
-        cardTheme: CardTheme(color: p.card),
+        cardTheme: CardThemeData(color: p.card),
       ),
       home: Home(onChange: change, lang: lang, dark: dark),
     );
@@ -664,10 +668,7 @@ class _HomeState extends State<Home> {
           ytClients: [YoutubeApiClient.androidSdkless],
         );
       } catch (_) {
-        manifest = await yt.videos.streams.getManifest(
-          id,
-          ytClients: [YoutubeApiClient.visionOs],
-        );
+        manifest = await yt.videos.streams.getManifest(id);
       }
 
       final StreamInfo info = audioOnly
@@ -755,8 +756,11 @@ class _HomeState extends State<Home> {
     final i = n.lastIndexOf('.');
     return i < 0 ? n : n.substring(0, i);
   }
+
   bool isAudio(File f) =>
-      ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'aac'].contains(id(f).split('.').last.toLowerCase());
+      ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'aac']
+          .contains(id(f).split('.').last.toLowerCase());
+
   List<File> pick(List<String> names) => [
         for (final n in names) ...allFiles.where((f) => id(f) == n)
       ];
