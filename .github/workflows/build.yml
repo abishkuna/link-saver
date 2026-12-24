@@ -17,7 +17,7 @@ jobs:
         with:
           channel: stable
       - run: flutter create . --project-name aira_music --platforms=android
-      - run: flutter pub add dio path_provider open_filex just_audio youtube_explode_dart:^3.1.0 just_audio_background permission_handler flutter_foreground_task:^9.2.2 flutter_overlay_window flutter_launcher_icons url_launcher
+      - run: flutter pub add dio path_provider open_filex just_audio youtube_explode_dart:^3.1.0 just_audio_background "permission_handler:11.3.1" "flutter_foreground_task:9.2.2" flutter_overlay_window flutter_launcher_icons url_launcher
       - name: Generate Purple Aira Music Logo
         run: |
           python3 -m pip install --quiet pillow
@@ -57,6 +57,8 @@ jobs:
       - name: Set Version and App Name
         run: |
           sed -i 's/^version: .*/version: 1.0.0+1/' pubspec.yaml
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 37/' android/app/build.gradle.kts
+          sed -i 's/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 37/' android/app/build.gradle
           sed -i 's|android:label="aira_music"|android:label="Aira Music"|g' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <queries><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="http"/></intent></queries>\n    <application|' android/app/src/main/AndroidManifest.xml
           sed -i 's|</application>|<service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true"><intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter></service>\n    <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter></receiver>\n    <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService" android:foregroundServiceType="dataSync" android:exported="false"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
