@@ -1,5 +1,9 @@
 name: Build APK
 on: [push, workflow_dispatch]
+
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -12,11 +16,60 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - run: flutter create . --project-name link_saver --platforms=android
-      - run: flutter pub add dio path_provider open_filex just_audio youtube_explode_dart:^3.1.0
-      - run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+      - run: flutter create . --project-name aira_music --platforms=android
+      - run: flutter pub add dio path_provider open_filex just_audio youtube_explode_dart:^3.1.0 just_audio_background on_audio_query permission_handler flutter_foreground_task flutter_overlay_window flutter_launcher_icons
+      - name: Generate Purple Aira Music Logo
+        run: |
+          python3 -m pip install --quiet pillow
+          mkdir -p assets
+          python3 - <<'EOF'
+          from PIL import Image, ImageDraw
+          W = 1024
+          img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+          draw = ImageDraw.Draw(img)
+          for y in range(W):
+              t = y / W
+              r = int(109 + (168 - 109) * t)
+              g = int(40 + (85 - 40) * t)
+              b = int(217 + (247 - 217) * t)
+              draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
+          white = (255, 255, 255, 255)
+          draw.polygon([(480, 260), (650, 740), (565, 740), (530, 640), (430, 640), (395, 740), (310, 740)], fill=white)
+          inner = (145, 70, 235, 255)
+          draw.polygon([(480, 420), (505, 560), (455, 560)], fill=inner)
+          draw.rectangle([675, 560, 695, 740], fill=white)
+          draw.polygon([(695, 560), (780, 540), (780, 615), (695, 635)], fill=white)
+          draw.ellipse([615, 700, 695, 780], fill=white)
+          img.save("assets/logo.png")
+          EOF
+      - name: Set Launcher Icon
+        run: |
+          cat >> pubspec.yaml <<'EOF'
+
+          flutter_launcher_icons:
+            android: true
+            ios: false
+            image_path: "assets/logo.png"
+            adaptive_icon_background: "#7C3AED"
+            adaptive_icon_foreground: "assets/logo.png"
+          EOF
+          dart run flutter_launcher_icons
+      - name: Set Version and App Name
+        run: |
+          sed -i 's/^version: .*/version: 1.0.0+1/' pubspec.yaml
+          sed -i 's|android:label="aira_music"|android:label="Aira Music"|g' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|</application>|<service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true"><intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter></service>\n    <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter></receiver>\n    <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService" android:foregroundServiceType="dataSync" android:exported="false"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
           name: link-saver-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Create GitHub Release (Public APK)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Aira Music v1.0.0
+          body: "Aira Music new version. Download and install."
+          files: build/app/outputs/flutter-apk/app-release.apk
+          make_latest: true
