@@ -132,4 +132,3 @@ jobs:
           body: "Aira Music new version. Download and install."
           files: build/app/outputs/flutter-apk/app-release.apk
           make_latest: true
-
