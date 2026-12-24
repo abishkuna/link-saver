@@ -18,6 +18,7 @@ const appVersion = '1.0.0';
 const githubRepo = 'abishkuna/link-saver';
 const media = ['mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'wav', 'jpg', 'jpeg', 'png'];
 
+// ── Language strings ──────────────────────────────────────────
 class S {
   final String lang;
   S(this.lang);
@@ -47,11 +48,9 @@ class S {
     if (h < 17) return t('Good afternoon,', 'Good afternoon,', 'மதிய வணக்கம்,');
     return t('Good evening,', 'Good evening,', 'மாலை வணக்கம்,');
   }
-
   String hello(String u) => u.isEmpty
       ? t('Hello', 'Hello', 'வணக்கம்')
       : t('Hello, $u', 'Hello, $u', 'வணக்கம், $u');
-
   String get recentlyPlayed =>
       t('Recently played', 'Recently played', 'சமீபத்தில் இயக்கியது');
   String get yourPlaylists =>
@@ -159,6 +158,7 @@ class S {
       t('$f files, $p playlists', '$f files, $p playlists', '$f கோப்புகள், $p பிளேலிஸ்ட்கள்');
 }
 
+// ── Purple Palette ────────────────────────────────────────────
 class Palette {
   final bool dark;
   Palette(this.dark);
@@ -175,6 +175,7 @@ class Palette {
       colors: [Color(0xFF7C3AED), Color(0xFFA855F7)]);
 }
 
+// ── Foreground Task ───────────────────────────────────────────
 @pragma('vm:entry-point')
 void startCallback() {
   FlutterForegroundTask.setTaskHandler(AiraTaskHandler());
@@ -194,14 +195,38 @@ class AiraTaskHandler extends TaskHandler {
   void onReceiveData(Object data) {}
 }
 
-void main() async {
+Future<void> _initForeground() async {
+  FlutterForegroundTask.initCommunicationPort();
+  FlutterForegroundTask.init(
+    androidNotificationOptions: AndroidNotificationOptions(
+      channelId: 'aira_music_bg',
+      channelName: 'Aira Music',
+      channelDescription: 'Background service',
+      channelImportance: NotificationChannelImportance.LOW,
+      priority: NotificationPriority.LOW,
+    ),
+    iosNotificationOptions: const IOSNotificationOptions(
+      showNotification: false,
+      playSound: false,
+    ),
+    foregroundTaskOptions: ForegroundTaskOptions(
+      eventAction: ForegroundTaskEventAction.repeat(60000),
+      autoRunOnBoot: false,
+      allowWakeLock: true,
+      allowWifiLock: false,
+    ),
+  );
+}
+
+// ── Main ──────────────────────────────────────────────────────
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.example.aira_music.audio',
+    androidNotificationChannelId: 'aira_music_audio',
     androidNotificationChannelName: 'Aira Music Playback',
     androidNotificationOngoing: true,
   );
-  FlutterForegroundTask.initCommunicationPort();
+  await _initForeground();
   runApp(const App());
 }
 
@@ -304,7 +329,6 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
-    _initForeground();
     start();
     player.processingStateStream.listen((st) {
       if (st == ProcessingState.completed) {
@@ -400,25 +424,6 @@ class _HomeState extends State<Home> {
         ),
       );
     });
-  }
-
-  Future<void> _initForeground() async {
-    FlutterForegroundTask.init(
-      androidNotificationOptions: AndroidNotificationOptions(
-        channelId: 'aira_music_bg',
-        channelName: 'Aira Music',
-        channelDescription: 'Background service',
-        channelImportance: NotificationChannelImportance.LOW,
-        priority: NotificationPriority.LOW,
-      ),
-      iosNotificationOptions: const IOSNotificationOptions(),
-      foregroundTaskOptions: ForegroundTaskOptions(
-        eventAction: ForegroundTaskEventAction.repeat(60000),
-        autoRunOnBoot: false,
-        allowWakeLock: true,
-        allowWifiLock: false,
-      ),
-    );
   }
 
   Future<void> _toggleBackground(bool enable) async {
@@ -599,6 +604,9 @@ class _HomeState extends State<Home> {
       recent = List<String>.from(d['recent'] ?? []);
       playlists = (d['playlists'] as Map? ?? {})
           .map((k, v) => MapEntry(k as String, List<String>.from(v)));
+      if (d['lang'] != null || d['dark'] != null) {
+        widget.onChange(d['lang'] ?? widget.lang, d['dark'] ?? widget.dark);
+      }
       if (bgRunning && !(await FlutterForegroundTask.isRunningService)) {
         await _toggleBackground(true);
       }
@@ -614,6 +622,8 @@ class _HomeState extends State<Home> {
       'shuffle': shuffle,
       'repeatMode': repeatMode,
       'promoDismissed': promoDismissed,
+      'lang': widget.lang,
+      'dark': widget.dark,
       'recent': recent,
       'playlists': playlists,
     }));
@@ -1074,7 +1084,7 @@ class _HomeState extends State<Home> {
           borderRadius: BorderRadius.circular(size / 4),
           boxShadow: [
             BoxShadow(
-                color: p.accent.withOpacity(0.35),
+                color: p.accent.withValues(alpha: 0.35),
                 blurRadius: 8,
                 offset: const Offset(0, 3)),
           ],
@@ -1096,7 +1106,7 @@ class _HomeState extends State<Home> {
               bottom: size * 0.12,
               child: Icon(
                 Icons.music_note,
-                color: Colors.white.withOpacity(0.9),
+                color: Colors.white.withValues(alpha: 0.9),
                 size: size * 0.32,
               ),
             ),
@@ -1128,7 +1138,7 @@ class _HomeState extends State<Home> {
       decoration: BoxDecoration(
         color: p.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: p.accent.withOpacity(0.35)),
+        border: Border.all(color: p.accent.withValues(alpha: 0.35)),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -1624,7 +1634,7 @@ class _HomeState extends State<Home> {
           ),
         NavigationBar(
           backgroundColor: p.card,
-          indicatorColor: p.accent.withOpacity(0.25),
+          indicatorColor: p.accent.withValues(alpha: 0.25),
           selectedIndex: tab,
           onDestinationSelected: (i) => setState(() => tab = i),
           destinations: [
