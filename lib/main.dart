@@ -9,17 +9,16 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
-import 'package:on_audio_query/on_audio_query.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 const appVersion = '1.0.0';
 const githubRepo = 'abishkuna/link-saver';
 const media = ['mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a', 'wav', 'jpg', 'jpeg', 'png'];
 
-// ── Language strings ──────────────────────────────────────────
 class S {
   final String lang;
   S(this.lang);
@@ -128,14 +127,6 @@ class S {
   String get overlayPerm => t('Overlay permission', 'Overlay permission', 'ஓவர்லே அனுமதி');
   String get overlaySub => t('App-ஐ விட்டு வெளியே வரும்போது popup',
       'Popup when leaving app', 'செயலியை விட்டு வெளியேறும்போது பாப்அப்');
-  String get localSongs => t('Phone-ல உள்ள songs', 'Local songs on phone', 'போனில் உள்ள பாடல்கள்');
-  String get loadLocal => t('Local songs load pannu', 'Load local songs', 'உள்ளூர் பாடல்களை ஏற்று');
-  String get localPermDenied => t('Audio permission kudukkala',
-      'Audio permission denied', 'ஆடியோ அனுமதி மறுக்கப்பட்டது');
-  String get localLoaded => t('Local songs serthachu', 'Local songs loaded', 'உள்ளூர் பாடல்கள் ஏற்றப்பட்டன');
-  String get localEmpty => t('Phone-ல song illa', 'No songs on phone', 'போனில் பாடல்கள் இல்லை');
-  String get localBadge => t('Local', 'Local', 'உள்ளூர்');
-  String get savedBadge => t('Saved', 'Saved', 'சேமிப்பு');
 
   String get searchHint => t('Song thedu...', 'Search songs...', 'பாடல் தேடு...');
   String get sortNewest => t('Newest', 'Newest', 'புதியது');
@@ -156,13 +147,17 @@ class S {
   String get updating => t('Update download aagudhu...', 'Downloading update...', 'அப்டேட் பதிவிறக்குகிறது...');
   String get updateFail => t('Update download aagala', 'Update download failed', 'அப்டேட் பதிவிறக்கம் தோல்வி');
 
+  String get promoAd => t('Ad', 'Ad', 'விளம்பரம்');
+  String get promoOpen => t('Open', 'Open', 'திற');
+  String get promoLater => t('Later', 'Later', 'பிறகு');
+  String get promoFail => t('Link open aagala', 'Cannot open link', 'இணைப்பை திறக்க முடியவில்லை');
+
   String get plusHint => t('+ button amukki link podunga',
       'Tap + to add a link', '+ அழுத்தி இணைப்பை சேர்க்கவும்');
   String filesPlaylists(int f, int p) =>
       t('$f files, $p playlists', '$f files, $p playlists', '$f கோப்புகள், $p பிளேலிஸ்ட்கள்');
 }
 
-// ── Purple Palette ────────────────────────────────────────────
 class Palette {
   final bool dark;
   Palette(this.dark);
@@ -179,7 +174,6 @@ class Palette {
       colors: [Color(0xFF7C3AED), Color(0xFFA855F7)]);
 }
 
-// ── Foreground Task ───────────────────────────────────────────
 @pragma('vm:entry-point')
 void startCallback() {
   FlutterForegroundTask.setTaskHandler(TaskHandler());
@@ -196,7 +190,6 @@ class TaskHandler extends TaskHandler {
   void onReceiveData(Object data) {}
 }
 
-// ── Main ──────────────────────────────────────────────────────
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await JustAudioBackground.init(
@@ -264,10 +257,8 @@ class _HomeState extends State<Home> {
   final searchCtrl = TextEditingController();
   final player = AudioPlayer();
   final tick = ValueNotifier<int>(0);
-  final query = OnAudioQuery();
 
   List<File> files = [];
-  List<File> localFiles = [];
   List<String> recent = [];
   Map<String, List<String>> playlists = {};
   List<File> queue = [];
@@ -281,23 +272,24 @@ class _HomeState extends State<Home> {
   String filter = 'All';
   int tab = 0;
 
-  // New features
   bool shuffle = false;
-  int repeatMode = 0; // 0 off, 1 all, 2 one
+  int repeatMode = 0;
   Timer? sleepTimer;
-  int sleepMinutes = 0; // 0 off, -1 end of song
+  int sleepMinutes = 0;
   String search = '';
   String sortBy = 'newest';
 
-  // Update
   String? latestVersion;
   String? latestApkUrl;
   bool updating = false;
   double? updateProgress;
 
+  Map<String, dynamic>? promo;
+  String promoDismissed = '';
+
   S get s => S(widget.lang);
   Palette get p => Palette(widget.dark);
-  List<File> get allFiles => [...files, ...localFiles];
+  List<File> get allFiles => files;
 
   @override
   void setState(VoidCallback fn) {
@@ -325,6 +317,85 @@ class _HomeState extends State<Home> {
       }
     });
     Future.delayed(const Duration(seconds: 3), () => _checkUpdate(silent: true));
+    Future.delayed(const Duration(seconds: 1), _loadPromo);
+  }
+
+  Future<void> _loadPromo() async {
+    try {
+      final res = await Dio().get(
+        'https://raw.githubusercontent.com/$githubRepo/main/promo.json?t=${DateTime.now().millisecondsSinceEpoch}',
+        options: Options(headers: {'User-Agent': 'AiraMusic'}),
+      );
+      if (res.data is Map) {
+        final map = Map<String, dynamic>.from(res.data as Map);
+        if (mounted) setState(() => promo = map);
+        _maybeShowPromoDialog();
+      }
+    } catch (_) {}
+  }
+
+  bool get _promoVisible {
+    final pr = promo;
+    if (pr == null || pr['active'] != true) return false;
+    final id = (pr['id'] ?? '').toString();
+    if (id.isNotEmpty && promoDismissed == id) return false;
+    return true;
+  }
+
+  Future<void> _dismissPromo() async {
+    final id = (promo?['id'] ?? '').toString();
+    setState(() => promoDismissed = id);
+    await save();
+  }
+
+  Future<void> _openPromoUrl() async {
+    final url = (promo?['url'] ?? '').toString();
+    if (url.isEmpty) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok) say(s.promoFail);
+  }
+
+  void _maybeShowPromoDialog() {
+    final pr = promo;
+    if (pr == null || pr['active'] != true || pr['dialog'] != true) return;
+    final id = (pr['id'] ?? '').toString();
+    if (id.isNotEmpty && promoDismissed == id) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (c) => AlertDialog(
+          backgroundColor: p.card,
+          title: Text((pr['title'] ?? '').toString(),
+              style: TextStyle(color: p.text)),
+          content: Text((pr['message'] ?? '').toString(),
+              style: TextStyle(color: p.sub)),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(c);
+                _dismissPromo();
+              },
+              child: Text(s.promoLater),
+            ),
+            if ((pr['url'] ?? '').toString().isNotEmpty)
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: p.accentDeep,
+                    foregroundColor: Colors.white),
+                onPressed: () {
+                  Navigator.pop(c);
+                  _dismissPromo();
+                  _openPromoUrl();
+                },
+                child: Text((pr['button'] ?? s.promoOpen).toString()),
+              ),
+          ],
+        ),
+      );
+    });
   }
 
   Future<void> _initForeground() async {
@@ -375,36 +446,6 @@ class _HomeState extends State<Home> {
       return;
     }
     await FlutterOverlayWindow.requestPermission();
-  }
-
-  Future<void> _loadLocalSongs() async {
-    final status = await Permission.audio.request();
-    if (!status.isGranted) {
-      say(s.localPermDenied);
-      return;
-    }
-    try {
-      final songs = await query.querySongs(
-        sortType: SongSortType.TITLE,
-        orderType: OrderType.ASC_OR_SMALLER,
-        uriType: UriType.EXTERNAL,
-      );
-      final list = <File>[];
-      for (final song in songs) {
-        final path = song.data;
-        if (path.isNotEmpty && File(path).existsSync()) {
-          list.add(File(path));
-        }
-      }
-      if (list.isEmpty) {
-        say(s.localEmpty);
-      } else {
-        setState(() => localFiles = list);
-        say('${s.localLoaded}: ${list.length}');
-      }
-    } catch (e) {
-      say('Local songs load aagala: $e');
-    }
   }
 
   Future<void> _checkUpdate({bool silent = false}) async {
@@ -550,6 +591,7 @@ class _HomeState extends State<Home> {
       bgRunning = d['bgRunning'] ?? false;
       shuffle = d['shuffle'] ?? false;
       repeatMode = d['repeatMode'] ?? 0;
+      promoDismissed = d['promoDismissed'] ?? '';
       recent = List<String>.from(d['recent'] ?? []);
       playlists = (d['playlists'] as Map? ?? {})
           .map((k, v) => MapEntry(k as String, List<String>.from(v)));
@@ -567,6 +609,7 @@ class _HomeState extends State<Home> {
       'bgRunning': bgRunning,
       'shuffle': shuffle,
       'repeatMode': repeatMode,
+      'promoDismissed': promoDismissed,
       'recent': recent,
       'playlists': playlists,
     }));
@@ -985,16 +1028,6 @@ class _HomeState extends State<Home> {
             onTap: _requestOverlayPermission,
           ),
           const Divider(),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.folder_open, color: p.accent),
-            title: Text(s.loadLocal),
-            subtitle: Text(s.localSongs),
-            onTap: () async {
-              Navigator.pop(c);
-              await _loadLocalSongs();
-            },
-          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             activeColor: p.accent,
@@ -1067,6 +1100,97 @@ class _HomeState extends State<Home> {
         ),
       );
 
+  Widget _promoIcon() => Container(
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(
+          gradient: p.grad,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Icon(Icons.campaign, color: Colors.white, size: 28),
+      );
+
+  Widget promoBanner() {
+    if (!_promoVisible) return const SizedBox.shrink();
+    final pr = promo!;
+    final title = (pr['title'] ?? '').toString();
+    final msg = (pr['message'] ?? '').toString();
+    final label = (pr['label'] ?? s.promoAd).toString();
+    final btn = (pr['button'] ?? s.promoOpen).toString();
+    final url = (pr['url'] ?? '').toString();
+    final img = (pr['image'] ?? '').toString();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: p.accent.withOpacity(0.35)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: url.isEmpty ? null : _openPromoUrl,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (img.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(img,
+                      width: 52,
+                      height: 52,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _promoIcon()),
+                )
+              else
+                _promoIcon(),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label.toUpperCase(),
+                        style: TextStyle(
+                            color: p.accent,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8)),
+                    const SizedBox(height: 2),
+                    Text(title,
+                        style: TextStyle(
+                            color: p.text,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14)),
+                    if (msg.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(msg,
+                            style: TextStyle(color: p.sub, fontSize: 12)),
+                      ),
+                    if (url.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(btn,
+                            style: TextStyle(
+                                color: p.accent,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12)),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                icon: Icon(Icons.close, size: 18, color: p.sub),
+                onPressed: _dismissPromo,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget art(File? f, double size) => Container(
         width: size,
         height: size,
@@ -1102,9 +1226,7 @@ class _HomeState extends State<Home> {
                 tooltip: s.sleepTimer,
                 onPressed: sleepDialog,
                 icon: Icon(
-                  sleepMinutes != 0
-                      ? Icons.timer
-                      : Icons.timer_outlined,
+                  sleepMinutes != 0 ? Icons.timer : Icons.timer_outlined,
                   color: sleepMinutes != 0 ? p.accent : p.sub,
                 ),
               ),
@@ -1170,8 +1292,7 @@ class _HomeState extends State<Home> {
                 setState(() => repeatMode = (repeatMode + 1) % 3);
                 save();
               },
-              icon: Icon(
-                  repeatMode == 2 ? Icons.repeat_one : Icons.repeat),
+              icon: Icon(repeatMode == 2 ? Icons.repeat_one : Icons.repeat),
             ),
           ]),
           const SizedBox(height: 8),
@@ -1179,7 +1300,6 @@ class _HomeState extends State<Home> {
       });
 
   Widget row(File f, [List<File>? from]) {
-    final isLocal = localFiles.any((lf) => lf.path == f.path);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: art(f, 52),
@@ -1188,7 +1308,7 @@ class _HomeState extends State<Home> {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(color: p.text, fontWeight: FontWeight.w500)),
       subtitle: Text(
-          '${(f.lengthSync() / 1048576).toStringAsFixed(1)} MB${isLocal ? ' · ${s.localBadge}' : ''}',
+          '${(f.lengthSync() / 1048576).toStringAsFixed(1)} MB',
           style: TextStyle(color: p.sub)),
       trailing: IconButton(
           onPressed: () => more(f),
@@ -1330,8 +1450,7 @@ class _HomeState extends State<Home> {
                 onSelected: (_) => setState(() => sortBy = e.$1)),
         ]),
         const SizedBox(height: 8),
-        if (lib.isEmpty)
-          Text(s.plusHint, style: TextStyle(color: p.sub)),
+        if (lib.isEmpty) Text(s.plusHint, style: TextStyle(color: p.sub)),
         for (final f in lib) row(f),
       ];
     }
@@ -1441,6 +1560,7 @@ class _HomeState extends State<Home> {
       grid(),
       heading(played.isEmpty ? s.downloads : s.recentlyPlayed),
       for (final f in shown) row(f),
+      promoBanner(),
       const SizedBox(height: 72),
     ];
   }
