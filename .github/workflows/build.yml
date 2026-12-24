@@ -16,8 +16,16 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - run: flutter create . --project-name aira_music --platforms=android
-      - run: flutter pub add dio path_provider open_filex just_audio "youtube_explode_dart:^3.1.0" just_audio_background "flutter_foreground_task:9.2.2" flutter_overlay_window flutter_launcher_icons url_launcher
+      - name: Scaffold Android Project (keep existing lib/)
+        run: |
+          mkdir -p /tmp/aira_lib_backup
+          if [ -d "lib" ]; then cp -r lib/* /tmp/aira_lib_backup/ 2>/dev/null || true; fi
+          flutter create . --project-name aira_music --platforms=android
+          mkdir -p lib
+          if [ "$(ls -A /tmp/aira_lib_backup 2>/dev/null)" ]; then cp -r /tmp/aira_lib_backup/* lib/; fi
+      - run: flutter pub add dio path_provider open_filex "just_audio:^0.9.40" "just_audio_background:0.0.0+2" "youtube_explode_dart:^3.1.0" "flutter_foreground_task:^11.0.3" flutter_overlay_window flutter_launcher_icons url_launcher
+      - name: Enable Built-in Kotlin
+        run: echo "android.builtInKotlin=true" >> android/gradle.properties
       - name: Generate Purple Aira Music Logo
         run: |
           python3 -m pip install --quiet pillow
@@ -57,14 +65,21 @@ jobs:
       - name: Set Version and App Name
         run: |
           sed -i 's/^version: .*/version: 1.0.0+1/' pubspec.yaml
-          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 37/' android/app/build.gradle.kts
           sed -i 's|android:label="aira_music"|android:label="Aira Music"|g' android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <queries><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="http"/></intent></queries>\n    <application|' android/app/src/main/AndroidManifest.xml
           sed -i 's|</application>|<service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true"><intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter></service>\n    <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter></receiver>\n    <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService" android:foregroundServiceType="dataSync" android:exported="false"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
-      - run: flutter build apk --release
+      - name: Analyze Dart Code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+      - name: Build Release APK
+        run: |
+          set -o pipefail
+          flutter build apk --release --verbose 2>&1 | tee build.log
+      - name: Print Build Errors on Failure
+        if: failure()
+        run: grep -i -E "error:|exception|failed" build.log | tail -n 60
       - uses: actions/upload-artifact@v4
         with:
-          name: link-saver-apk
+          name: aira-music-apk
           path: build/app/outputs/flutter-apk/app-release.apk
       - name: Create GitHub Release (Public APK)
         uses: softprops/action-gh-release@v2
