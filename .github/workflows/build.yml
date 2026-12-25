@@ -1,0 +1,103 @@
+name: Build APK
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Scaffold
+        run: |
+          mkdir -p /tmp/aira_lib
+          if [ -d "lib" ]; then cp -r lib/* /tmp/aira_lib/ 2>/dev/null || true; fi
+          flutter create . --project-name aira_music --platforms=android
+          mkdir -p lib
+          if [ "$(ls -A /tmp/aira_lib 2>/dev/null)" ]; then cp -r /tmp/aira_lib/* lib/; fi
+      - name: Deps
+        run: |
+          flutter pub add dio path_provider open_filex \
+            "just_audio:^0.9.40" \
+            "just_audio_background:^0.0.1-beta.17" \
+            firebase_core firebase_auth cloud_firestore \
+            flutter_launcher_icons url_launcher
+      - name: Firebase
+        run: |
+          if [ ! -f "google-services.json" ]; then echo "❌ missing google-services.json"; exit 1; fi
+          cp google-services.json android/app/google-services.json
+          sed -i 's|id("org.jetbrains.kotlin.android") version ".*" apply false|id("org.jetbrains.kotlin.android") version "2.1.0" apply false\n    id("com.google.gms.google-services") version "4.4.2" apply false|' android/settings.gradle.kts
+          sed -i 's|id("kotlin-android")|id("kotlin-android")\n    id("com.google.gms.google-services")|' android/app/build.gradle.kts
+      - name: Logo
+        run: |
+          python3 -m pip install --quiet pillow
+          mkdir -p assets
+          python3 - <<'EOF'
+          from PIL import Image, ImageDraw
+          W = 1024
+          img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
+          draw = ImageDraw.Draw(img)
+          for y in range(W):
+              t = y / W
+              r = int(109 + (168 - 109) * t)
+              g = int(40 + (85 - 40) * t)
+              b = int(217 + (247 - 217) * t)
+              draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
+          white = (255, 255, 255, 255)
+          draw.polygon([(480, 260), (650, 740), (565, 740), (530, 640), (430, 640), (395, 740), (310, 740)], fill=white)
+          inner = (145, 70, 235, 255)
+          draw.polygon([(480, 420), (505, 560), (455, 560)], fill=inner)
+          draw.rectangle([675, 560, 695, 740], fill=white)
+          draw.polygon([(695, 560), (780, 540), (780, 615), (695, 635)], fill=white)
+          draw.ellipse([615, 700, 695, 780], fill=white)
+          img.save("assets/logo.png")
+          EOF
+      - name: Icon
+        run: |
+          cat >> pubspec.yaml <<'EOF'
+
+          flutter_launcher_icons:
+            android: true
+            ios: false
+            image_path: "assets/logo.png"
+            adaptive_icon_background: "#7C3AED"
+            adaptive_icon_foreground: "assets/logo.png"
+          EOF
+          dart run flutter_launcher_icons
+      - name: Version & Perms
+        run: |
+          sed -i 's/^version: .*/version: 1.1.0+2/' pubspec.yaml
+          sed -i 's|android:label="aira_music"|android:label="Aira Music"|g' android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <queries><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="http"/></intent></queries>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|</application>|<service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true"><intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter></service>\n    <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter></receiver>\n    </application>|' android/app/src/main/AndroidManifest.xml
+      - name: Kotlin
+        run: echo "android.builtInKotlin=true" >> android/gradle.properties
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
+      - name: Build
+        run: |
+          set -o pipefail
+          flutter build apk --release --verbose 2>&1 | tee build.log
+      - name: Errors
+        if: failure()
+        run: grep -i -E "error:|exception|failed" build.log | tail -n 80
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aira-music-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.0
+          name: Aira Music v1.1.0
+          body: "Full featured music app"
+          files: build/app/outputs/flutter-apk/app-release.apk
+          make_latest: true
