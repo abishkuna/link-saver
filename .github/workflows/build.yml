@@ -24,8 +24,6 @@ jobs:
           mkdir -p lib
           if [ "$(ls -A /tmp/aira_lib_backup 2>/dev/null)" ]; then cp -r /tmp/aira_lib_backup/* lib/; fi
       - run: flutter pub add dio path_provider open_filex "just_audio:^0.9.40" "just_audio_background:^0.0.1-beta.17" "youtube_explode_dart:^3.1.0" "flutter_foreground_task:^11.0.3" flutter_overlay_window flutter_launcher_icons url_launcher "file_picker:^11.0.3" "webview_flutter:^4.10.0"
-      - name: Enable Built-in Kotlin
-        run: echo "android.builtInKotlin=true" >> android/gradle.properties
       - name: Generate Purple Aira Music Logo
         run: |
           python3 -m pip install --quiet pillow
@@ -62,14 +60,44 @@ jobs:
             adaptive_icon_foreground: "assets/logo.png"
           EOF
           dart run flutter_launcher_icons
-      - name: Set Version and App Name
+      - name: Set Version, Permissions and App Name
         run: |
           sed -i 's/^version: .*/version: 1.0.0+1/' pubspec.yaml
-          sed -i 's|android:label="aira_music"|android:label="Aira Music"|g' android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <queries><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="http"/></intent></queries>\n    <application|' android/app/src/main/AndroidManifest.xml
-          sed -i 's|android:name=".MainActivity"|android:name="com.ryanheise.audioservice.AudioServiceActivity"|' android/app/src/main/AndroidManifest.xml
-          grep -q AudioServiceActivity android/app/src/main/AndroidManifest.xml
-          sed -i 's|</application>|<service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true"><intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter></service>\n    <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter></receiver>\n    <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService" android:foregroundServiceType="dataSync" android:exported="false"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
+          python3 - <<'EOF'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          xml = p.read_text()
+          perms = """
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <uses-permission android:name="android.permission.WAKE_LOCK"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+          <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+          <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+          <queries>
+            <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent>
+            <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="http"/></intent>
+          </queries>
+          """
+          if "FOREGROUND_SERVICE_MEDIA_PLAYBACK" not in xml:
+              xml = xml.replace("<application", perms + "\n    <application", 1)
+          xml = xml.replace('android:label="aira_music"', 'android:label="Aira Music"')
+          xml = xml.replace('android:name=".MainActivity"', 'android:name="com.ryanheise.audioservice.AudioServiceActivity"')
+          services = """
+            <service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true">
+              <intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter>
+            </service>
+            <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true">
+              <intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter>
+            </receiver>
+            <service android:name="com.pravera.flutter_foreground_task.service.ForegroundService" android:foregroundServiceType="dataSync" android:exported="false"/>
+          """
+          if "com.ryanheise.audioservice.AudioService" not in xml:
+              xml = xml.replace("</application>", services + "\n    </application>", 1)
+          p.write_text(xml)
+          EOF
       - name: Skip release lint (lint crashes on webview_flutter)
         run: |
           printf '\nallprojects {\n    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }\n}\n' >> android/build.gradle.kts
@@ -99,8 +127,8 @@ jobs:
       - name: Create GitHub Release (Public APK)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Aira Music v1.0.0
+          tag_name: v1.0.0-${{ github.run_number }}
+          name: Aira Music v1.0.0 (Build ${{ github.run_number }})
           body: "Aira Music new version. Download and install."
           files: build/app/outputs/flutter-apk/app-release.apk
           make_latest: true
