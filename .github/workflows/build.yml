@@ -23,7 +23,7 @@ jobs:
           flutter create . --project-name aira_music --platforms=android
           mkdir -p lib
           if [ "$(ls -A /tmp/aira_lib_backup 2>/dev/null)" ]; then cp -r /tmp/aira_lib_backup/* lib/; fi
-      - run: flutter pub add dio path_provider open_filex "just_audio:^0.9.40" "just_audio_background:^0.0.1-beta.17" "youtube_explode_dart:^3.1.0" "flutter_foreground_task:^11.0.3" flutter_overlay_window flutter_launcher_icons url_launcher
+      - run: flutter pub add dio path_provider open_filex "just_audio:^0.9.40" "just_audio_background:^0.0.1-beta.17" "youtube_explode_dart:^3.1.0" "flutter_foreground_task:^11.0.3" flutter_overlay_window flutter_launcher_icons url_launcher "file_picker:^11.0.3" "webview_flutter:^4.10.0"
       - name: Enable Built-in Kotlin
         run: echo "android.builtInKotlin=true" >> android/gradle.properties
       - name: Generate Purple Aira Music Logo
