@@ -354,8 +354,9 @@ class _HomeState extends State<Home> {
         'https://raw.githubusercontent.com/$githubRepo/main/promo.json?t=${DateTime.now().millisecondsSinceEpoch}',
         options: Options(headers: {'User-Agent': 'AiraMusic'}),
       );
-      if (res.data is Map) {
-        final map = Map<String, dynamic>.from(res.data as Map);
+      final body = res.data is String ? jsonDecode(res.data) : res.data;
+      if (body is Map) {
+        final map = Map<String, dynamic>.from(body);
         if (mounted) setState(() => promo = map);
         _maybeShowPromoDialog();
       }
@@ -675,7 +676,7 @@ class _HomeState extends State<Home> {
       try {
         manifest = await yt.videos.streams.getManifest(
           id,
-          ytClients: [YoutubeApiClient.androidSdkless],
+          ytClients: [YoutubeApiClient.androidVr],
         );
       } catch (_) {
         manifest = await yt.videos.streams.getManifest(id);
@@ -683,9 +684,12 @@ class _HomeState extends State<Home> {
 
       final StreamInfo info = audioOnly
           ? manifest.audioOnly
-              .where((st) => st.container == StreamContainer.mp4)
+              .where((st) =>
+                  st.container == StreamContainer.mp4 && st.url.host.isNotEmpty)
               .withHighestBitrate()
-          : manifest.muxed.bestQuality;
+          : manifest.muxed
+              .where((st) => st.url.host.isNotEmpty)
+              .withHighestBitrate();
       final ext = audioOnly ? 'm4a' : info.container.name;
       final title = videoTitle.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), '_');
       final short = title.length > 60 ? title.substring(0, 60) : title;
