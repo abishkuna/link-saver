@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
@@ -12,6 +13,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 const appVersion = '1.0.0';
@@ -281,7 +283,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
   final link = TextEditingController();
   final searchCtrl = TextEditingController();
   final player = AudioPlayer();
@@ -300,6 +302,7 @@ class _HomeState extends State<Home> {
   String message = '';
   String filter = 'All';
   int tab = 0;
+  WebViewController? onAir;
 
   bool shuffle = false;
   int repeatMode = 0;
@@ -329,6 +332,7 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     start();
     player.processingStateStream.listen((st) {
       if (st == ProcessingState.completed) {
@@ -346,6 +350,35 @@ class _HomeState extends State<Home> {
     });
     Future.delayed(const Duration(seconds: 3), () => _checkUpdate(silent: true));
     Future.delayed(const Duration(seconds: 1), _loadPromo);
+  }
+
+  // On-Air: the normal mobile site; video stops when it is not on screen
+  void openTab(int next) {
+    if (next == 4) {
+      player.pause();
+      // create once, so the page is not reloaded on every visit
+      if (onAir == null) {
+        onAir = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setNavigationDelegate(NavigationDelegate(
+          onNavigationRequest: (r) => r.url.startsWith('http')
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent,
+        ))
+        ..loadRequest(Uri.parse('https://m.youtube.com'));
+      }
+    } else if (tab == 4) {
+      stopOnAir();
+    }
+    setState(() => tab = next);
+  }
+
+  void stopOnAir() => onAir?.runJavaScript(
+      "document.querySelectorAll('video').forEach(v => v.pause())");
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) stopOnAir();
   }
 
   Future<void> _loadPromo() async {
@@ -581,6 +614,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     sleepTimer?.cancel();
     player.stop();
     player.dispose();
@@ -672,41 +706,56 @@ class _HomeState extends State<Home> {
         videoTitle = video.title;
       } catch (_) {}
 
-      StreamManifest? manifest;
-      try {
-        manifest = await yt.videos.streams.getManifest(
-          id,
-          ytClients: [YoutubeApiClient.androidVr],
-        );
-      } catch (_) {
-        manifest = await yt.videos.streams.getManifest(id);
-      }
-
-      final StreamInfo info = audioOnly
-          ? manifest.audioOnly
-              .where((st) =>
-                  st.container == StreamContainer.mp4 && st.url.host.isNotEmpty)
-              .withHighestBitrate()
-          : manifest.muxed
-              .where((st) => st.url.host.isNotEmpty)
-              .withHighestBitrate();
-      final ext = audioOnly ? 'm4a' : info.container.name;
       final title = videoTitle.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), '_');
       final short = title.length > 60 ? title.substring(0, 60) : title;
       final dir = await folder();
-      final path = '${dir.path}/${short}_$id.$ext';
-      part = File('$path.part');
-      sink = part.openWrite();
-      var got = 0;
-      await for (final chunk in yt.videos.streams.get(info)) {
-        if (ct.isCancelled) throw const FormatException('Cancelled');
-        sink.add(chunk);
-        got += chunk.length;
-        if (mounted) setState(() => progress = got / info.size.totalBytes);
+      Object? lastError;
+      var saved = false;
+      for (final client in [
+        YoutubeApiClient.androidSdkless,
+        YoutubeApiClient.androidVr,
+        YoutubeApiClient.tv,
+        null,
+      ]) {
+        try {
+          final manifest = await yt.videos.streams.getManifest(id,
+              ytClients: client == null ? null : [client]);
+          final StreamInfo info = audioOnly
+              ? manifest.audioOnly
+                  .where((st) =>
+                      st.container == StreamContainer.mp4 &&
+                      st.url.host.isNotEmpty)
+                  .withHighestBitrate()
+              : manifest.muxed
+                  .where((st) => st.url.host.isNotEmpty)
+                  .withHighestBitrate();
+          final ext = audioOnly ? 'm4a' : info.container.name;
+          final path = '${dir.path}/${short}_$id.$ext';
+          part = File('$path.part');
+          sink = part.openWrite();
+          var got = 0;
+          await for (final chunk in yt.videos.streams.get(info)) {
+            if (ct.isCancelled) throw const FormatException('Cancelled');
+            sink!.add(chunk);
+            got += chunk.length;
+            if (mounted) {
+              setState(() => progress = got / info.size.totalBytes);
+            }
+          }
+          await sink!.close();
+          sink = null;
+          await part.rename(path);
+          saved = true;
+          break;
+        } catch (e) {
+          lastError = e;
+          await sink?.close();
+          sink = null;
+          if (part != null && await part.exists()) await part.delete();
+          if (ct.isCancelled) break;
+        }
       }
-      await sink.close();
-      sink = null;
-      await part.rename(path);
+      if (!saved) throw lastError ?? const FormatException('No stream');
       link.clear();
       say(s.save);
     } catch (e) {
@@ -717,6 +766,27 @@ class _HomeState extends State<Home> {
       yt.close();
       if (mounted) setState(() => token = null);
       await load();
+    }
+  }
+
+  Future<void> importSongs() async {
+    try {
+      final result = await FilePicker.pickFiles(
+          type: FileType.audio, allowMultiple: true);
+      if (result == null) return;
+      final dir = await folder();
+      var added = 0;
+      for (final from in result.paths.whereType<String>()) {
+        final name = from.split('/').last;
+        if (!name.contains('.')) continue;
+        await File(from).copy('${dir.path}/$name');
+        added++;
+      }
+      await load();
+      say(s.t('$added song serthachu', '$added songs added',
+          '$added பாடல்கள் சேர்க்கப்பட்டன'));
+    } catch (e) {
+      say('$e');
     }
   }
 
@@ -1469,6 +1539,11 @@ class _HomeState extends State<Home> {
         ]),
         const SizedBox(height: 8),
         if (lib.isEmpty) Text(s.plusHint, style: TextStyle(color: p.sub)),
+        OutlinedButton.icon(
+            onPressed: importSongs,
+            icon: const Icon(Icons.library_add),
+            label: Text(s.t('Phone songs serkka', 'Add songs from phone',
+                'போனில் உள்ள பாடல்களைச் சேர்'))),
         for (final f in lib) row(f),
       ];
     }
@@ -1613,9 +1688,23 @@ class _HomeState extends State<Home> {
               icon: Icon(Icons.account_circle_outlined, color: p.text)),
         ],
       ),
-      body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), children: page()),
-      floatingActionButton: FloatingActionButton(
+      body: tab == 4
+          ? PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, result) async {
+                if (didPop) return;
+                if (await onAir!.canGoBack()) {
+                  await onAir!.goBack();
+                } else {
+                  openTab(0);
+                }
+              },
+              child: WebViewWidget(controller: onAir!),
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              children: page()),
+      floatingActionButton: tab == 4 ? null : FloatingActionButton(
           backgroundColor: p.accentDeep,
           foregroundColor: Colors.white,
           tooltip: s.download,
@@ -1639,13 +1728,15 @@ class _HomeState extends State<Home> {
         NavigationBar(
           backgroundColor: p.card,
           indicatorColor: p.accent.withValues(alpha: 0.25),
-          selectedIndex: tab,
-          onDestinationSelected: (i) => setState(() => tab = i),
+          selectedIndex: const [0, 1, 4, 2, 3].indexOf(tab),
+          onDestinationSelected: (i) => openTab(const [0, 1, 4, 2, 3][i]),
           destinations: [
             NavigationDestination(
                 icon: const Icon(Icons.music_note), label: s.music),
             NavigationDestination(
                 icon: const Icon(Icons.library_music), label: s.library),
+            const NavigationDestination(
+                icon: Icon(Icons.sensors), label: 'On-Air'),
             NavigationDestination(
                 icon: const Icon(Icons.queue_music), label: s.playlist),
             NavigationDestination(
