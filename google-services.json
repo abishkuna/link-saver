@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "551150596493",
+    "project_id": "aira-music-fa090",
+    "storage_bucket": "aira-music-fa090.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:551150596493:android:4b04977926084daacb0dc4",
+        "android_client_info": {
+          "package_name": "com.example.aira_music"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDfL6GEtBLLP3SKASLEJu0LbtwVvyCBU4A"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
