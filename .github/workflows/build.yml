@@ -1,3 +1,4 @@
+
 name: Build APK
 on: [push, workflow_dispatch]
 
@@ -23,7 +24,8 @@ jobs:
           flutter create . --project-name aira_music --platforms=android
           mkdir -p lib
           if [ "$(ls -A /tmp/aira_lib_backup 2>/dev/null)" ]; then cp -r /tmp/aira_lib_backup/* lib/; fi
-      - run: flutter pub add dio path_provider open_filex "just_audio:^0.9.40" "just_audio_background:^0.0.1-beta.17" "youtube_explode_dart:^3.1.0" "flutter_foreground_task:^11.0.3" flutter_overlay_window flutter_launcher_icons url_launcher "file_picker:^11.0.3" "webview_flutter:^4.10.0"
+      - name: Install Dependencies
+        run: flutter pub add dio path_provider open_filex "just_audio:^0.9.40" "just_audio_background:^0.0.1-beta.17" "youtube_explode_dart:^3.1.0" "flutter_foreground_task:^11.0.3" flutter_overlay_window flutter_launcher_icons url_launcher "file_picker:^11.0.3" "webview_flutter:^4.10.0"
       - name: Generate Purple Aira Music Logo
         run: |
           python3 -m pip install --quiet pillow
@@ -98,13 +100,25 @@ jobs:
               xml = xml.replace("</application>", services + "\n    </application>", 1)
           p.write_text(xml)
           EOF
-      - name: Skip release lint (lint crashes on webview_flutter)
+      - name: Configure Gradle (compileSdk & lintVital)
         run: |
-          printf '\nallprojects {\n    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }\n}\n' >> android/build.gradle.kts
+          python3 - <<'EOF'
+          from pathlib import Path
+          gradle_kts = Path("android/app/build.gradle.kts")
+          if gradle_kts.exists():
+              txt = gradle_kts.read_text()
+              txt = txt.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+              txt = txt.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
+              gradle_kts.write_text(txt)
+          root_kts = Path("android/build.gradle.kts")
+          if root_kts.exists() and "lintVital" not in root_kts.read_text():
+              root_kts.write_text(root_kts.read_text() + '\nallprojects {\n    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }\n}\n')
+          EOF
       - name: Dark opening screen (no white flash)
         run: |
           R=android/app/src/main/res
           for d in drawable drawable-v21; do
+            mkdir -p $R/$d
             printf '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n<item><color android:color="#0F0F0F"/></item>\n</layer-list>\n' > $R/$d/launch_background.xml
           done
           for d in values-v31 values-night-v31; do
@@ -116,15 +130,21 @@ jobs:
       - name: Build Release APK
         run: |
           set -o pipefail
-          flutter build apk --release --verbose 2>&1 | tee build.log
+          flutter build apk --release 2>&1 | tee build.log
       - name: Print Build Errors on Failure
         if: failure()
-        run: grep -i -E "error:|exception|failed" build.log | tail -n 60
+        run: |
+          echo "=== LAST 80 LINES ==="
+          tail -n 80 build.log
+          echo "=== KEY ERRORS ==="
+          grep -i -E "error:|exception|failed|unresolved|incompatible|manifest" build.log | tail -n 40 || true
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: aira-music-apk
           path: build/app/outputs/flutter-apk/app-release.apk
       - name: Create GitHub Release (Public APK)
+        if: success()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.0-${{ github.run_number }}
