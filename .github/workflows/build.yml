@@ -30,12 +30,34 @@ jobs:
             "just_audio_background:^0.0.1-beta.17" \
             firebase_core firebase_auth cloud_firestore \
             url_launcher
-      - name: Firebase
+      - name: Firebase & Gradle Patch
         run: |
           if [ ! -f "google-services.json" ]; then echo "❌ missing google-services.json"; exit 1; fi
           cp google-services.json android/app/google-services.json
-          sed -i 's|id("org.jetbrains.kotlin.android") version ".*" apply false|id("org.jetbrains.kotlin.android") version "2.1.0" apply false\n    id("com.google.gms.google-services") version "4.4.2" apply false|' android/settings.gradle.kts
-          sed -i 's|id("kotlin-android")|id("kotlin-android")\n    id("com.google.gms.google-services")|' android/app/build.gradle.kts
+          python3 - <<'EOF'
+          # 1. settings.gradle.kts - add google-services plugin
+          p1 = 'android/settings.gradle.kts'
+          s1 = open(p1).read()
+          if 'com.google.gms.google-services' not in s1:
+              s1 = s1.replace('plugins {', 'plugins {\n    id("com.google.gms.google-services") version "4.4.2" apply false', 1)
+          open(p1, 'w').write(s1)
+
+          # 2. app/build.gradle.kts - minSdk, compileSdk, ndk, desugaring
+          p2 = 'android/app/build.gradle.kts'
+          s2 = open(p2).read()
+          if 'com.google.gms.google-services' not in s2:
+              s2 = s2.replace('plugins {', 'plugins {\n    id("com.google.gms.google-services")', 1)
+          s2 = s2.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
+          s2 = s2.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
+          s2 = s2.replace('targetSdk = flutter.targetSdkVersion', 'targetSdk = 35')
+          if 'ndkVersion' not in s2:
+              s2 = s2.replace('android {', 'android {\n    ndkVersion = "27.0.12077973"', 1)
+          if 'isCoreLibraryDesugaringEnabled' not in s2:
+              s2 = s2.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
+          if 'coreLibraryDesugaring' not in s2:
+              s2 += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+          open(p2, 'w').write(s2)
+          EOF
       - name: Logo
         run: |
           python3 -m pip install --quiet pillow
@@ -81,15 +103,13 @@ jobs:
           sed -i 's|</application>|<service android:name="com.ryanheise.audioservice.AudioService" android:foregroundServiceType="mediaPlayback" android:exported="true"><intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter></service>\n    <receiver android:name="com.ryanheise.audioservice.MediaButtonReceiver" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON"/></intent-filter></receiver>\n    </application>|' android/app/src/main/AndroidManifest.xml
       - name: Kotlin
         run: echo "android.builtInKotlin=true" >> android/gradle.properties
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
       - name: Build
         run: |
           set -o pipefail
           flutter build apk --release --verbose 2>&1 | tee build.log
       - name: Errors
         if: failure()
-        run: grep -i -E "error:|exception|failed" build.log | tail -n 80
+        run: grep -i -E "error:|exception|failed|cannot|required|desugar" build.log | tail -n 80
       - uses: actions/upload-artifact@v4
         with:
           name: aira-music-apk
@@ -99,6 +119,6 @@ jobs:
         with:
           tag_name: v1.1.0
           name: Aira Music v1.1.0
-          body: "Full featured music app"
+          body: "Full featured music app with Firebase"
           files: build/app/outputs/flutter-apk/app-release.apk
           make_latest: true
