@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:open_filex/open_filex.dart';
@@ -44,26 +48,23 @@ class S {
   String get library => t('Library', 'Library', 'நூலகம்');
   String get playlist => t('Playlist', 'Playlist', 'பிளேலிஸ்ட்');
   String get me => t('Me', 'Me', 'நான்');
+  String get map => t('Map', 'Map', 'மேப்');
 
   String greet(int h) {
     if (h < 12) return t('Good morning,', 'Good morning,', 'காலை வணக்கம்,');
     if (h < 17) return t('Good afternoon,', 'Good afternoon,', 'மதிய வணக்கம்,');
     return t('Good evening,', 'Good evening,', 'மாலை வணக்கம்,');
   }
+
   String hello(String u) => u.isEmpty
       ? t('Hello', 'Hello', 'வணக்கம்')
       : t('Hello, $u', 'Hello, $u', 'வணக்கம், $u');
-  String get recentlyPlayed =>
-      t('Recently played', 'Recently played', 'சமீபத்தில் இயக்கியது');
-  String get yourPlaylists =>
-      t('Your playlists', 'Your playlists', 'உங்கள் பிளேலிஸ்ட்கள்');
+  String get recentlyPlayed => t('Recently played', 'Recently played', 'சமீபத்தில் இயக்கியது');
+  String get yourPlaylists => t('Your playlists', 'Your playlists', 'உங்கள் பிளேலிஸ்ட்கள்');
   String get downloads => t('Downloads', 'Downloads', 'பதிவிறக்கங்கள்');
-  String get noPlaylistYet =>
-      t('Innum playlist illa', 'No playlist yet', 'இன்னும் பிளேலிஸ்ட் இல்லை');
-  String get addPlaylistHint => t(
-      'Song-oda 3 dot amukki serkkunga',
-      'Tap 3 dots on a song to add',
-      'பாடலின் 3 புள்ளியை அழுத்தி சேர்க்கவும்');
+  String get noPlaylistYet => t('Innum playlist illa', 'No playlist yet', 'இன்னும் பிளேலிஸ்ட் இல்லை');
+  String get addPlaylistHint =>
+      t('Song-oda 3 dot amukki serkkunga', 'Tap 3 dots on a song to add', 'பாடலின் 3 புள்ளியை அழுத்தி சேர்க்கவும்');
 
   String get all => t('All', 'All', 'அனைத்தும்');
   String get audio => t('Audio', 'Audio', 'ஆடியோ');
@@ -71,74 +72,57 @@ class S {
 
   String get linkLabel =>
       t('YouTube illa file link', 'YouTube or file link', 'YouTube அல்லது கோப்பு இணைப்பு');
-  String get audioOnlyLabel => t('YouTube: audio mattum (m4a)',
-      'YouTube: audio only (m4a)', 'YouTube: ஆடியோ மட்டும் (m4a)');
+  String get audioOnlyLabel =>
+      t('YouTube: audio mattum (m4a)', 'YouTube: audio only (m4a)', 'YouTube: ஆடியோ மட்டும் (m4a)');
   String get download => t('Download', 'Download', 'பதிவிறக்கம்');
   String get downloading => t('Download nadakkudhu...', 'Downloading...', 'பதிவிறக்குகிறது...');
-  String get downloadCancelled =>
-      t('Download niruthiyaachu', 'Download cancelled', 'பதிவிறக்கம் ரத்து');
+  String get downloadCancelled => t('Download niruthiyaachu', 'Download cancelled', 'பதிவிறக்கம் ரத்து');
   String get downloadFailed => t(
       'Download aagala. Link-um internet-um check pannunga',
       'Download failed. Check link and internet',
       'பதிவிறக்கம் தோல்வி. இணைப்பு மற்றும் இணையத்தை சரிபார்க்கவும்');
-  String get ytFailed =>
-      t('YouTube download aagala', 'YouTube download failed', 'YouTube பதிவிறக்கம் தோல்வி');
+  String get ytFailed => t('YouTube download aagala', 'YouTube download failed', 'YouTube பதிவிறக்கம் தோல்வி');
   String get invalidLink => t(
       '.mp4, .mp3, .jpg madhiri mudiyura direct file link podunga',
       'Paste a direct file link like .mp4, .mp3, .jpg',
       '.mp4, .mp3, .jpg போன்ற நேரடி இணைப்பை ஒட்டவும்');
-  String get notMediaFile =>
-      t('Idhu media file illa', 'Not a media file', 'இது மீடியா கோப்பு அல்ல');
+  String get notMediaFile => t('Idhu media file illa', 'Not a media file', 'இது மீடியா கோப்பு அல்ல');
   String get paste => t('Paste', 'Paste', 'ஒட்டு');
 
-  String get noAppToOpen =>
-      t('Indha file-a open panna app illa', 'No app to open this file', 'இந்த கோப்பை திறக்க செயலி இல்லை');
-  String get cantPlay =>
-      t('Indha song play aagala', 'Cannot play this song', 'இந்த பாடலை இயக்க முடியவில்லை');
+  String get noAppToOpen => t('Indha file-a open panna app illa', 'No app to open this file', 'இந்த கோப்பை திறக்க செயலி இல்லை');
+  String get cantPlay => t('Indha song play aagala', 'Cannot play this song', 'இந்த பாடலை இயக்க முடியவில்லை');
 
   String get yourName => t('Unga peru', 'Your name', 'உங்கள் பெயர்');
   String get notLoggedIn => t('Login pannala', 'Not logged in', 'உள்நுழையவில்லை');
   String get loginToPersonalize => t(
-      'Login pannunga (peru mattum phone-la save aagum)',
-      'Login (name is saved on phone only)',
-      'உள்நுழையவும் (பெயர் போனில் மட்டும் சேமிக்கப்படும்)');
+      'Login pannunga (Firestore sync-um try aagum)',
+      'Login (syncs to Firestore when configured)',
+      'உள்நுழையவும் (Firestore இணைக்கப்பட்டால் ஒத்திசைக்கும்)');
 
   String get playlistName => t('Playlist peru', 'Playlist name', 'பிளேலிஸ்ட் பெயர்');
   String get newPlaylist => t('Pudhu playlist', 'New playlist', 'புதிய பிளேலிஸ்ட்');
-  String get playlistExists =>
-      t('Indha peru already irukku', 'Name already exists', 'இந்த பெயர் ஏற்கனவே உள்ளது');
+  String get playlistExists => t('Indha peru already irukku', 'Name already exists', 'இந்த பெயர் ஏற்கனவே உள்ளது');
   String get addToPlaylist => t('la serkka', ' add to ', '-ல் சேர்');
   String get added => t('Playlist-la serthachu', 'Added to playlist', 'பிளேலிஸ்ட்டில் சேர்க்கப்பட்டது');
-  String get alreadyInPlaylist =>
-      t('Already playlist-la irukku', 'Already in playlist', 'ஏற்கனவே பிளேலிஸ்ட்டில் உள்ளது');
-  String get deletePlaylist =>
-      t('Playlist-a delete pannu', 'Delete playlist', 'பிளேலிஸ்ட்டை நீக்கு');
+  String get alreadyInPlaylist => t('Already playlist-la irukku', 'Already in playlist', 'ஏற்கனவே பிளேலிஸ்ட்டில் உள்ளது');
+  String get deletePlaylist => t('Playlist-a delete pannu', 'Delete playlist', 'பிளேலிஸ்ட்டை நீக்கு');
   String songs(int n) => t('$n songs', '$n songs', '$n பாடல்கள்');
 
   String get language => t('Language', 'Language', 'மொழி');
   String get theme => t('Theme', 'Theme', 'தீம்');
   String get dark => t('Dark', 'Dark', 'இருண்ட');
   String get light => t('Light', 'Light', 'ஒளிர்');
-  String get clearRecent => t('Recently played list-a clear pannu',
-      'Clear recently played', 'சமீபத்தில் இயக்கியதை அழி');
-  String get ytDefaultAudio => t('YouTube default: audio mattum',
-      'YouTube default: audio only', 'YouTube இயல்புநிலை: ஆடியோ மட்டும்');
+  String get clearRecent => t('Recently played list-a clear pannu', 'Clear recently played', 'சமீபத்தில் இயக்கியதை அழி');
+  String get ytDefaultAudio => t('YouTube default: audio mattum', 'YouTube default: audio only', 'YouTube இயல்புநிலை: ஆடியோ மட்டும்');
   String get bgRun => t('Background-ல run pannu', 'Run in background', 'பின்னணியில் இயக்கு');
-  String get bgRunSub => t('Notification-la running kattum',
-      'Shows running in notification', 'அறிவிப்பில் இயங்குவதைக் காட்டும்');
+  String get bgRunSub => t('Notification-la running kattum', 'Shows running in notification', 'அறிவிப்பில் இயங்குவதைக் காட்டும்');
   String get overlayPerm => t('Overlay permission', 'Overlay permission', 'ஓவர்லே அனுமதி');
-  String get overlaySub => t('App-ஐ விட்டு வெளியே வரும்போது popup',
-      'Popup when leaving app', 'செயலியை விட்டு வெளியேறும்போது பாப்அப்');
+  String get overlaySub => t('App-ஐ விட்டு வெளியே வரும்போது popup', 'Popup when leaving app', 'செயலியை விட்டு வெளியேறும்போது பாப்அப்');
 
   String get searchHint => t('Song thedu...', 'Search songs...', 'பாடல் தேடு...');
   String get sortNewest => t('Newest', 'Newest', 'புதியது');
   String get sortName => t('Name A-Z', 'Name A-Z', 'பெயர் A-Z');
   String get sortSize => t('Size', 'Size', 'அளவு');
-  String get shuffleOn => t('Shuffle ON', 'Shuffle ON', 'ஷஃபிள் ON');
-  String get shuffleOff => t('Shuffle OFF', 'Shuffle OFF', 'ஷஃபிள் OFF');
-  String get repeatOff => t('Repeat OFF', 'Repeat OFF', 'ரிப்பீட் OFF');
-  String get repeatAll => t('Repeat All', 'Repeat All', 'அனைத்தும் ரிப்பீட்');
-  String get repeatOne => t('Repeat One', 'Repeat One', 'ஒன்று ரிப்பீட்');
   String get sleepTimer => t('Sleep Timer', 'Sleep Timer', 'ஸ்லீப் டைமர்');
   String get sleepOff => t('Off', 'Off', 'ஆஃப்');
   String get sleepEndSong => t('End of song', 'End of song', 'பாடல் முடியும் வரை');
@@ -154,13 +138,11 @@ class S {
   String get promoLater => t('Later', 'Later', 'பிறகு');
   String get promoFail => t('Link open aagala', 'Cannot open link', 'இணைப்பை திறக்க முடியவில்லை');
 
-  String get plusHint => t('+ button amukki link podunga',
-      'Tap + to add a link', '+ அழுத்தி இணைப்பை சேர்க்கவும்');
-  String filesPlaylists(int f, int p) =>
-      t('$f files, $p playlists', '$f files, $p playlists', '$f கோப்புகள், $p பிளேலிஸ்ட்கள்');
+  String get plusHint => t('+ button amukki link podunga', 'Tap + to add a link', '+ அழுத்தி இணைப்பை சேர்க்கவும்');
+  String filesPlaylists(int f, int p) => t('$f files, $p playlists', '$f files, $p playlists', '$f கோப்புகள், $p பிளேலிஸ்ட்கள்');
 }
 
-// ── Purple Palette ────────────────────────────────────────────
+// ── Accent Palette ────────────────────────────────────────────
 int accentIndex = 0;
 const accentLight = [Color(0xFF7C3AED), Color(0xFF0284C7), Color(0xFFEA580C), Color(0xFF059669), Color(0xFFE11D48)];
 const accentDark = [Color(0xFFB388FF), Color(0xFF38BDF8), Color(0xFFFB923C), Color(0xFF34D399), Color(0xFFF43F5E)];
@@ -179,6 +161,18 @@ class Palette {
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: [Color(0xFF7C3AED), Color(0xFFA855F7)]);
+}
+
+// ── Firebase Safe Helper ──────────────────────────────────────
+bool firebaseReady = false;
+
+Future<void> _initFirebaseSafe() async {
+  try {
+    await Firebase.initializeApp();
+    firebaseReady = true;
+  } catch (_) {
+    firebaseReady = false;
+  }
 }
 
 // ── Foreground Task ───────────────────────────────────────────
@@ -227,6 +221,7 @@ Future<void> _initForeground() async {
 // ── Main ──────────────────────────────────────────────────────
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _initFirebaseSafe();
   await JustAudioBackground.init(
     androidNotificationChannelId: 'aira_music_audio',
     androidNotificationChannelName: 'Aira Music Playback',
@@ -348,7 +343,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         if (sleepMinutes == -1) setState(() => sleepMinutes = 0);
       }
     });
-    // follows track changes, including ones made from the lock screen
     player.sequenceStateStream.listen((st) {
       final item = st?.currentSource?.tag;
       if (item is! MediaItem || item.id == current?.path) return;
@@ -368,20 +362,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     Future.delayed(const Duration(seconds: 1), _loadPromo);
   }
 
-  // On-Air: the normal mobile site; video stops when it is not on screen
   void openTab(int next) {
     if (next == 4) {
       player.pause();
-      // create once, so the page is not reloaded on every visit
       if (onAir == null) {
         onAir = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setNavigationDelegate(NavigationDelegate(
-          onNavigationRequest: (r) => r.url.startsWith('http')
-              ? NavigationDecision.navigate
-              : NavigationDecision.prevent,
-        ))
-        ..loadRequest(Uri.parse('https://m.youtube.com'));
+          ..setJavaScriptMode(JavaScriptMode.unrestricted)
+          ..setNavigationDelegate(NavigationDelegate(
+            onNavigationRequest: (r) => r.url.startsWith('http')
+                ? NavigationDecision.navigate
+                : NavigationDecision.prevent,
+          ))
+          ..loadRequest(Uri.parse('https://m.youtube.com'));
       }
     } else if (tab == 4) {
       stopOnAir();
@@ -446,10 +438,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         context: context,
         builder: (c) => AlertDialog(
           backgroundColor: p.card,
-          title: Text((pr['title'] ?? '').toString(),
-              style: TextStyle(color: p.text)),
-          content: Text((pr['message'] ?? '').toString(),
-              style: TextStyle(color: p.sub)),
+          title: Text((pr['title'] ?? '').toString(), style: TextStyle(color: p.text)),
+          content: Text((pr['message'] ?? '').toString(), style: TextStyle(color: p.sub)),
           actions: [
             TextButton(
               onPressed: () {
@@ -460,9 +450,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ),
             if ((pr['url'] ?? '').toString().isNotEmpty)
               FilledButton(
-                style: FilledButton.styleFrom(
-                    backgroundColor: p.accentDeep,
-                    foregroundColor: Colors.white),
+                style: FilledButton.styleFrom(backgroundColor: p.accentDeep, foregroundColor: Colors.white),
                 onPressed: () {
                   Navigator.pop(c);
                   _dismissPromo();
@@ -538,23 +526,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void showUpdateDialog() => sheet((c) => Column(children: [
         logo(64),
         const SizedBox(height: 12),
-        Text(s.updateAvailable,
-            style: TextStyle(
-                color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
+        Text(s.updateAvailable, style: TextStyle(color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
-        Text('v$appVersion → v$latestVersion',
-            style: TextStyle(color: p.sub, fontSize: 14)),
+        Text('v$appVersion → v$latestVersion', style: TextStyle(color: p.sub, fontSize: 14)),
         const SizedBox(height: 16),
         if (updating) ...[
           LinearProgressIndicator(value: updateProgress, color: p.accent),
           const SizedBox(height: 8),
-          Text(updateProgress == null
-              ? s.updating
-              : '${(updateProgress! * 100).toStringAsFixed(0)}%'),
+          Text(updateProgress == null ? s.updating : '${(updateProgress! * 100).toStringAsFixed(0)}%'),
         ] else
           FilledButton.icon(
-            style: FilledButton.styleFrom(
-                backgroundColor: p.accentDeep, foregroundColor: Colors.white),
+            style: FilledButton.styleFrom(backgroundColor: p.accentDeep, foregroundColor: Colors.white),
             onPressed: _downloadUpdate,
             icon: const Icon(Icons.system_update),
             label: Text(s.updateNow),
@@ -602,9 +584,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void sleepDialog() => sheet((c) => Column(children: [
-        Text(s.sleepTimer,
-            style: TextStyle(
-                color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
+        Text(s.sleepTimer, style: TextStyle(color: p.text, fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
         for (final e in [
           (0, s.sleepOff),
@@ -615,9 +595,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ])
           ListTile(
             leading: Icon(
-              sleepMinutes == e.$1
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
+              sleepMinutes == e.$1 ? Icons.radio_button_checked : Icons.radio_button_unchecked,
               color: p.accent,
             ),
             title: Text(e.$2, style: TextStyle(color: p.text)),
@@ -640,8 +618,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<File> store() async =>
-      File('${(await getApplicationDocumentsDirectory()).path}/data.json');
+  Future<File> store() async => File('${(await getApplicationDocumentsDirectory()).path}/data.json');
 
   Future<void> start() async {
     try {
@@ -654,8 +631,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       accentIndex = d['accent'] ?? 0;
       promoDismissed = d['promoDismissed'] ?? '';
       recent = List<String>.from(d['recent'] ?? []);
-      playlists = (d['playlists'] as Map? ?? {})
-          .map((k, v) => MapEntry(k as String, List<String>.from(v)));
+      playlists = (d['playlists'] as Map? ?? {}).map((k, v) => MapEntry(k as String, List<String>.from(v)));
       if (d['lang'] != null || d['dark'] != null) {
         widget.onChange(d['lang'] ?? widget.lang, d['dark'] ?? widget.dark);
       }
@@ -680,6 +656,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'recent': recent,
       'playlists': playlists,
     }));
+    if (firebaseReady) {
+      try {
+        final uid = FirebaseAuth.instance.currentUser?.uid;
+        if (uid != null) {
+          await FirebaseFirestore.instance.collection('users').doc(uid).set({
+            'user': user,
+            'playlists': playlists,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
+      } catch (_) {}
+    }
   }
 
   Future<Directory> folder() async {
@@ -688,9 +676,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> load() async {
-    final all = (await folder()).listSync().whereType<File>()
-        .where((f) => !f.path.endsWith('.part'))
-        .toList();
+    final all = (await folder()).listSync().whereType<File>().where((f) => !f.path.endsWith('.part')).toList();
     all.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
     if (mounted) setState(() => files = all);
   }
@@ -736,17 +722,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         null,
       ]) {
         try {
-          final manifest = await yt.videos.streams.getManifest(id,
-              ytClients: client == null ? null : [client]);
+          final manifest = await yt.videos.streams.getManifest(id, ytClients: client == null ? null : [client]);
           final StreamInfo info = audioOnly
-              ? manifest.audioOnly
-                  .where((st) =>
-                      st.container == StreamContainer.mp4 &&
-                      st.url.host.isNotEmpty)
-                  .withHighestBitrate()
-              : manifest.muxed
-                  .where((st) => st.url.host.isNotEmpty)
-                  .withHighestBitrate();
+              ? manifest.audioOnly.where((st) => st.container == StreamContainer.mp4 && st.url.host.isNotEmpty).withHighestBitrate()
+              : manifest.muxed.where((st) => st.url.host.isNotEmpty).withHighestBitrate();
           final ext = audioOnly ? 'm4a' : info.container.name;
           final path = '${dir.path}/${short}_$id.$ext';
           part = File('$path.part');
@@ -756,9 +735,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             if (ct.isCancelled) throw const FormatException('Cancelled');
             sink!.add(chunk);
             got += chunk.length;
-            if (mounted) {
-              setState(() => progress = got / info.size.totalBytes);
-            }
+            if (mounted) setState(() => progress = got / info.size.totalBytes);
           }
           await sink!.close();
           sink = null;
@@ -789,8 +766,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<void> importSongs() async {
     try {
-      final result = await FilePicker.pickFiles(
-          type: FileType.audio, allowMultiple: true);
+      final result = await FilePicker.pickFiles(type: FileType.audio, allowMultiple: true);
       if (result == null) return;
       final dir = await folder();
       var added = 0;
@@ -801,14 +777,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         added++;
       }
       await load();
-      say(s.t('$added song serthachu', '$added songs added',
-          '$added பாடல்கள் சேர்க்கப்பட்டன'));
+      say(s.t('$added song serthachu', '$added songs added', '$added பாடல்கள் சேர்க்கப்பட்டன'));
     } catch (e) {
       say('$e');
     }
   }
 
-  // Files of exactly the same size are very likely copies of one song
   void findDuplicates() => sheet((c) {
         final groups = <int, List<File>>{};
         for (final f in allFiles) {
@@ -820,8 +794,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ];
         return Column(children: [
           if (copies.isEmpty)
-            Text(s.t('Duplicate illa', 'No duplicates', 'நகல்கள் இல்லை'),
-                style: TextStyle(color: p.text)),
+            Text(s.t('Duplicate illa', 'No duplicates', 'நகல்கள் இல்லை'), style: TextStyle(color: p.text)),
           for (final f in copies) row(f),
         ]);
       });
@@ -830,9 +803,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final id = VideoId.parseVideoId(link.text.trim());
     if (id != null) return youtube(id);
     final uri = Uri.tryParse(link.text.trim());
-    final last = (uri == null || uri.pathSegments.isEmpty)
-        ? ''
-        : uri.pathSegments.last;
+    final last = (uri == null || uri.pathSegments.isEmpty) ? '' : uri.pathSegments.last;
     final ext = last.split('.').last.toLowerCase();
     if (uri == null || !uri.scheme.startsWith('http') || !media.contains(ext)) {
       say(s.invalidLink);
@@ -850,8 +821,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final dir = await folder();
       final path = '${dir.path}/${DateTime.now().millisecondsSinceEpoch}_$name';
       part = File('$path.part');
-      final res = await Dio().downloadUri(uri, part.path, cancelToken: ct,
-          onReceiveProgress: (got, total) {
+      final res = await Dio().downloadUri(uri, part.path, cancelToken: ct, onReceiveProgress: (got, total) {
         if (mounted && total > 0) setState(() => progress = got / total);
       });
       final type = res.headers.value('content-type') ?? '';
@@ -877,9 +847,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return i < 0 ? n : n.substring(0, i);
   }
 
-  bool isAudio(File f) =>
-      ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'aac']
-          .contains(id(f).split('.').last.toLowerCase());
+  bool isAudio(File f) => ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'aac'].contains(id(f).split('.').last.toLowerCase());
 
   List<File> pick(List<String> names) => [
         for (final n in names) ...allFiles.where((f) => id(f) == n)
@@ -907,9 +875,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       await player.setAudioSource(
         ConcatenatingAudioSource(children: [
           for (final x in queue)
-            AudioSource.file(x.path,
-                tag: MediaItem(
-                    id: x.path, title: title(x), artist: 'Aira Music')),
+            AudioSource.file(x.path, tag: MediaItem(id: x.path, title: title(x), artist: 'Aira Music')),
         ]),
         initialIndex: index,
       );
@@ -921,19 +887,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> applyModes() async {
-    await player.setLoopMode(
-        const [LoopMode.off, LoopMode.all, LoopMode.one][repeatMode]);
+    await player.setLoopMode(const [LoopMode.off, LoopMode.all, LoopMode.one][repeatMode]);
     if (shuffle) await player.shuffle();
     await player.setShuffleModeEnabled(shuffle);
   }
 
-  void skip(int step) {
-    if (step > 0) {
-      player.seekToNext();
-    } else {
-      player.seekToPrevious();
-    }
-  }
+  void skip(int step) => step > 0 ? player.seekToNext() : player.seekToPrevious();
 
   Future<String?> ask(String heading, [String value = '']) {
     final input = TextEditingController(text: value);
@@ -943,11 +902,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         title: Text(heading),
         content: TextField(controller: input, autofocus: true, maxLength: 30),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c), child: Text(s.cancel)),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, input.text.trim()),
-              child: Text(s.ok)),
+          TextButton(onPressed: () => Navigator.pop(c), child: Text(s.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(c, input.text.trim()), child: Text(s.ok)),
         ],
       ),
     );
@@ -956,6 +912,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> login() async {
     final name = await ask(s.yourName, user);
     if (name == null || name.isEmpty) return;
+    if (firebaseReady) {
+      try {
+        if (FirebaseAuth.instance.currentUser == null) {
+          await FirebaseAuth.instance.signInAnonymously();
+        }
+      } catch (_) {}
+    }
     setState(() => user = name);
     await save();
   }
@@ -994,19 +957,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         builder: (c) => ValueListenableBuilder<int>(
           valueListenable: tick,
           builder: (c, _, __) => Padding(
-            padding: EdgeInsets.fromLTRB(
-                20, 0, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(c).viewInsets.bottom),
             child: SingleChildScrollView(child: body(c)),
           ),
         ),
       );
 
   void more(File f) => sheet((c) => Column(children: [
-        if (playlists.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(s.noPlaylistYet),
-          ),
+        if (playlists.isEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(s.noPlaylistYet)),
         for (final name in playlists.keys)
           ListTile(
             leading: Icon(Icons.playlist_add, color: p.accent),
@@ -1036,41 +994,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           enabled: token == null,
           decoration: InputDecoration(
             labelText: s.linkLabel,
-            suffixIcon: IconButton(
-                onPressed: paste, icon: Icon(Icons.paste, color: p.accent)),
+            suffixIcon: IconButton(onPressed: paste, icon: Icon(Icons.paste, color: p.accent)),
           ),
         ),
         SwitchListTile(
           title: Text(s.audioOnlyLabel),
-          activeColor: p.accent,
+          activeThumbColor: p.accent,
           value: audioOnly,
-          onChanged:
-              token == null ? (v) => setState(() => audioOnly = v) : null,
+          onChanged: token == null ? (v) => setState(() => audioOnly = v) : null,
         ),
         if (token != null) ...[
           LinearProgressIndicator(value: progress, color: p.accent),
           const SizedBox(height: 8),
-          Text(progress == null
-              ? s.downloading
-              : '${(progress! * 100).toStringAsFixed(0)}%'),
-          TextButton(
-              onPressed: () => token?.cancel(), child: Text(s.cancel)),
+          Text(progress == null ? s.downloading : '${(progress! * 100).toStringAsFixed(0)}%'),
+          TextButton(onPressed: () => token?.cancel(), child: Text(s.cancel)),
         ] else
           FilledButton.icon(
-              style: FilledButton.styleFrom(
-                  backgroundColor: p.accentDeep,
-                  foregroundColor: Colors.white),
-              onPressed: () {
-                setState(() => message = '');
-                download();
-              },
-              icon: const Icon(Icons.download),
-              label: Text(s.download)),
-        if (message.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(message, textAlign: TextAlign.center),
+            style: FilledButton.styleFrom(backgroundColor: p.accentDeep, foregroundColor: Colors.white),
+            onPressed: () {
+              setState(() => message = '');
+              download();
+            },
+            icon: const Icon(Icons.download),
+            label: Text(s.download),
           ),
+        if (message.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(message, textAlign: TextAlign.center)),
       ]));
 
   void settings() => sheet((c) => Column(
@@ -1093,29 +1041,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 child: CircleAvatar(
                   radius: 18,
                   backgroundColor: accentLight[i],
-                  child: accentIndex == i
-                      ? const Icon(Icons.check, color: Colors.white)
-                      : null,
+                  child: accentIndex == i ? const Icon(Icons.check, color: Colors.white) : null,
                 ),
               ),
           ]),
           const SizedBox(height: 16),
-          Text(s.language,
-              style: TextStyle(color: p.sub, fontWeight: FontWeight.w600)),
+          Text(s.language, style: TextStyle(color: p.sub, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          for (final e in [
-            ('tanglish', 'Tanglish'),
-            ('en', 'English'),
-            ('ta', 'தமிழ்'),
-          ])
+          for (final e in [('tanglish', 'Tanglish'), ('en', 'English'), ('ta', 'தமிழ்')])
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                widget.lang == e.$1
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                color: p.accent,
-              ),
+              leading: Icon(widget.lang == e.$1 ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: p.accent),
               title: Text(e.$2),
               onTap: () {
                 widget.onChange(e.$1, widget.dark);
@@ -1123,22 +1059,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               },
             ),
           const Divider(),
-          Text(s.theme,
-              style: TextStyle(color: p.sub, fontWeight: FontWeight.w600)),
+          Text(s.theme, style: TextStyle(color: p.sub, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
-          for (final e in [
-            (true, 'Dark', s.dark),
-            (false, 'Light', s.light),
-          ])
+          for (final e in [(true, s.dark), (false, s.light)])
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                widget.dark == e.$1
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                color: p.accent,
-              ),
-              title: Text(e.$3),
+              leading: Icon(widget.dark == e.$1 ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: p.accent),
+              title: Text(e.$2),
               onTap: () {
                 widget.onChange(widget.lang, e.$1);
                 Navigator.pop(c);
@@ -1147,7 +1074,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           const Divider(),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            activeColor: p.accent,
+            activeThumbColor: p.accent,
             title: Text(s.bgRun),
             subtitle: Text(s.bgRunSub),
             value: bgRunning,
@@ -1166,7 +1093,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           const Divider(),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            activeColor: p.accent,
+            activeThumbColor: p.accent,
             title: Text(s.ytDefaultAudio),
             value: audioOnly,
             onChanged: (v) {
@@ -1204,34 +1131,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         decoration: BoxDecoration(
           gradient: p.grad,
           borderRadius: BorderRadius.circular(size / 4),
-          boxShadow: [
-            BoxShadow(
-                color: p.accent.withValues(alpha: 0.35),
-                blurRadius: 8,
-                offset: const Offset(0, 3)),
-          ],
+          boxShadow: [BoxShadow(color: p.accent.withValues(alpha: 0.35), blurRadius: 8, offset: const Offset(0, 3))],
         ),
         child: Stack(
           alignment: Alignment.center,
           children: [
-            Text(
-              'A',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: size * 0.55,
-                fontWeight: FontWeight.w900,
-                height: 1,
-              ),
-            ),
-            Positioned(
-              right: size * 0.14,
-              bottom: size * 0.12,
-              child: Icon(
-                Icons.music_note,
-                color: Colors.white.withValues(alpha: 0.9),
-                size: size * 0.32,
-              ),
-            ),
+            Text('A', style: TextStyle(color: Colors.white, fontSize: size * 0.55, fontWeight: FontWeight.w900, height: 1)),
+            Positioned(right: size * 0.14, bottom: size * 0.12, child: Icon(Icons.music_note, color: Colors.white.withValues(alpha: 0.9), size: size * 0.32)),
           ],
         ),
       );
@@ -1239,10 +1145,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget _promoIcon() => Container(
         width: 52,
         height: 52,
-        decoration: BoxDecoration(
-          gradient: p.grad,
-          borderRadius: BorderRadius.circular(10),
-        ),
+        decoration: BoxDecoration(gradient: p.grad, borderRadius: BorderRadius.circular(10)),
         child: const Icon(Icons.campaign, color: Colors.white, size: 28),
       );
 
@@ -1273,11 +1176,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               if (img.isNotEmpty)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: Image.network(img,
-                      width: 52,
-                      height: 52,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _promoIcon()),
+                  child: Image.network(img, width: 52, height: 52, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _promoIcon()),
                 )
               else
                 _promoIcon(),
@@ -1286,40 +1185,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(label.toUpperCase(),
-                        style: TextStyle(
-                            color: p.accent,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8)),
+                    Text(label.toUpperCase(), style: TextStyle(color: p.accent, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
                     const SizedBox(height: 2),
-                    Text(title,
-                        style: TextStyle(
-                            color: p.text,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14)),
-                    if (msg.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(msg,
-                            style: TextStyle(color: p.sub, fontSize: 12)),
-                      ),
-                    if (url.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(btn,
-                            style: TextStyle(
-                                color: p.accent,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12)),
-                      ),
+                    Text(title, style: TextStyle(color: p.text, fontWeight: FontWeight.w700, fontSize: 14)),
+                    if (msg.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(msg, style: TextStyle(color: p.sub, fontSize: 12))),
+                    if (url.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(btn, style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 12))),
                   ],
                 ),
               ),
-              IconButton(
-                icon: Icon(Icons.close, size: 18, color: p.sub),
-                onPressed: _dismissPromo,
-              ),
+              IconButton(icon: Icon(Icons.close, size: 18, color: p.sub), onPressed: _dismissPromo),
             ],
           ),
         ),
@@ -1330,13 +1204,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget art(File? f, double size) => Container(
         width: size,
         height: size,
-        decoration: BoxDecoration(
-            color: p.artBg,
-            borderRadius: BorderRadius.circular(size / 6)),
-        child: Icon(
-            f == null || isAudio(f) ? Icons.music_note : Icons.movie,
-            color: p.accent,
-            size: size / 2),
+        decoration: BoxDecoration(color: p.artBg, borderRadius: BorderRadius.circular(size / 6)),
+        child: Icon(f == null || isAudio(f) ? Icons.music_note : Icons.movie, color: p.accent, size: size / 2),
       );
 
   Widget playButton(double size) => StreamBuilder<bool>(
@@ -1344,15 +1213,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         builder: (c, snap) {
           final on = snap.data ?? false;
           return IconButton(
-              iconSize: size,
-              color: p.accent,
-              onPressed: () => on ? player.pause() : player.play(),
-              icon: Icon(on ? Icons.pause_circle_filled : Icons.play_circle_fill));
+            iconSize: size,
+            color: p.accent,
+            onPressed: () => on ? player.pause() : player.play(),
+            icon: Icon(on ? Icons.pause_circle_filled : Icons.play_circle_fill),
+          );
         },
       );
 
-  String clock(Duration d) =>
-      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+  String clock(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
   void toggleFavorite(File f) {
     final list = playlists.putIfAbsent('Favorites', () => []);
@@ -1365,15 +1234,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void showQueue() => sheet((c) => Column(children: [
         for (var i = 0; i < queue.length; i++)
           ListTile(
-            leading: Icon(
-                queue[i].path == current?.path
-                    ? Icons.graphic_eq
-                    : Icons.music_note,
-                color: p.accent),
-            title: Text(title(queue[i]),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: p.text)),
+            leading: Icon(queue[i].path == current?.path ? Icons.graphic_eq : Icons.music_note, color: p.accent),
+            title: Text(title(queue[i]), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text)),
             onTap: () {
               player.seek(Duration.zero, index: i);
               player.play();
@@ -1382,13 +1244,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
       ]));
 
-  Widget tool(IconData icon, VoidCallback onTap,
-          [bool on = false, double size = 28]) =>
-      IconButton(
-          iconSize: size,
-          color: on ? const Color(0xFFD8B4FE) : Colors.white,
-          onPressed: onTap,
-          icon: Icon(icon));
+  Widget tool(IconData icon, VoidCallback onTap, [bool on = false, double size = 28]) =>
+      IconButton(iconSize: size, color: on ? const Color(0xFFD8B4FE) : Colors.white, onPressed: onTap, icon: Icon(icon));
 
   void fullPlayer() => Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => ValueListenableBuilder<int>(
@@ -1401,9 +1258,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 playing: player.playingStream,
                 hue: f == null ? 265 : (title(f).hashCode % 360).toDouble(),
                 child: SafeArea(
-                  child: f == null
-                      ? Center(child: tool(Icons.close, () => Navigator.pop(c)))
-                      : playerBody(c, f),
+                  child: f == null ? Center(child: tool(Icons.close, () => Navigator.pop(c))) : playerBody(c, f),
                 ),
               ),
             );
@@ -1419,53 +1274,38 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         Row(children: [
           tool(Icons.keyboard_arrow_down, () => Navigator.pop(c), false, 34),
           const Spacer(),
-          tool(sleepMinutes != 0 ? Icons.timer : Icons.timer_outlined,
-              sleepDialog, sleepMinutes != 0),
+          tool(sleepMinutes != 0 ? Icons.timer : Icons.timer_outlined, sleepDialog, sleepMinutes != 0),
           tool(Icons.more_vert, () => more(f)),
         ]),
         const SizedBox(height: 16),
         art(f, 260),
         const SizedBox(height: 24),
-        Text(title(f),
-            maxLines: 2,
-            textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.w600)),
+        Text(title(f), maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w600)),
         const Text('Aira Music', style: TextStyle(color: Colors.white70)),
         const SizedBox(height: 24),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           tool(Icons.queue_music, showQueue),
-          tool(liked ? Icons.favorite : Icons.favorite_border,
-              () => toggleFavorite(f), liked),
+          tool(liked ? Icons.favorite : Icons.favorite_border, () => toggleFavorite(f), liked),
           tool(Icons.add, () => more(f)),
         ]),
         StreamBuilder<Duration>(
           stream: player.positionStream,
           builder: (c, snap) {
             final total = player.duration ?? Duration.zero;
-            final max = total.inMilliseconds > 0
-                ? total.inMilliseconds.toDouble()
-                : 1.0;
+            final max = total.inMilliseconds > 0 ? total.inMilliseconds.toDouble() : 1.0;
             final now = snap.data ?? Duration.zero;
             return Column(children: [
               Slider(
-                  value: now.inMilliseconds.toDouble().clamp(0.0, max),
-                  max: max,
-                  activeColor: Colors.white,
-                  inactiveColor: Colors.white24,
-                  onChanged: (v) =>
-                      player.seek(Duration(milliseconds: v.round()))),
-              Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(clock(now),
-                        style: const TextStyle(color: Colors.white70)),
-                    Text(clock(total),
-                        style: const TextStyle(color: Colors.white70)),
-                  ]),
+                value: now.inMilliseconds.toDouble().clamp(0.0, max),
+                max: max,
+                activeColor: Colors.white,
+                inactiveColor: Colors.white24,
+                onChanged: (v) => player.seek(Duration(milliseconds: v.round())),
+              ),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Text(clock(now), style: const TextStyle(color: Colors.white70)),
+                Text(clock(total), style: const TextStyle(color: Colors.white70)),
+              ]),
             ]);
           },
         ),
@@ -1476,9 +1316,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             save();
           }, shuffle),
           tool(Icons.skip_previous, () => skip(-1), false, 40),
-          IconTheme(
-              data: const IconThemeData(color: Colors.white),
-              child: playButton(64)),
+          IconTheme(data: const IconThemeData(color: Colors.white), child: playButton(64)),
           tool(Icons.skip_next, () => skip(1), false, 40),
           tool(repeatMode == 2 ? Icons.repeat_one : Icons.repeat, () {
             setState(() => repeatMode = (repeatMode + 1) % 3);
@@ -1490,12 +1328,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           stream: player.volumeStream,
           builder: (c, snap) => Row(children: [
             const Icon(Icons.volume_down, color: Colors.white70),
-            Expanded(
-                child: Slider(
-                    value: (snap.data ?? 1).clamp(0.0, 1.0),
-                    activeColor: Colors.white70,
-                    inactiveColor: Colors.white24,
-                    onChanged: player.setVolume)),
+            Expanded(child: Slider(value: (snap.data ?? 1).clamp(0.0, 1.0), activeColor: Colors.white70, inactiveColor: Colors.white24, onChanged: player.setVolume)),
             const Icon(Icons.volume_up, color: Colors.white70),
           ]),
         ),
@@ -1503,31 +1336,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
-  Widget row(File f, [List<File>? from]) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: art(f, 52),
-      title: Text(title(f),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: p.text, fontWeight: FontWeight.w500)),
-      subtitle: Text(
-          '${(f.lengthSync() / 1048576).toStringAsFixed(1)} MB',
-          style: TextStyle(color: p.sub)),
-      trailing: IconButton(
-          onPressed: () => more(f),
-          icon: Icon(Icons.more_vert, color: p.sub)),
-      onTap: () => play(f, from),
-    );
-  }
+  Widget row(File f, [List<File>? from]) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: art(f, 52),
+        title: Text(title(f), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text, fontWeight: FontWeight.w500)),
+        subtitle: Text('${(f.lengthSync() / 1048576).toStringAsFixed(1)} MB', style: TextStyle(color: p.sub)),
+        trailing: IconButton(onPressed: () => more(f), icon: Icon(Icons.more_vert, color: p.sub)),
+        onTap: () => play(f, from),
+      );
 
   Widget heading(String text) => Padding(
         padding: const EdgeInsets.only(top: 24, bottom: 12),
-        child: Text(text,
-            style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: p.text)),
+        child: Text(text, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: p.text)),
       );
 
   Widget grid() => playlists.isEmpty
@@ -1543,57 +1363,38 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               Card(
                 color: p.card,
                 margin: EdgeInsets.zero,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
                   onTap: () => sheet((c) {
                     final songs = pick(playlists[e.key] ?? []);
                     return Column(children: [
-                      Text(e.key,
-                          style: Theme.of(c)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(color: p.text)),
-                      if (songs.isEmpty)
-                        Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Text(s.addPlaylistHint,
-                                style: TextStyle(color: p.sub))),
+                      Text(e.key, style: Theme.of(c).textTheme.titleLarge?.copyWith(color: p.text)),
+                      if (songs.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(s.addPlaylistHint, style: TextStyle(color: p.sub))),
                       for (final f in songs) row(f, songs),
                       TextButton(
-                          onPressed: () {
-                            Navigator.pop(c);
-                            setState(() => playlists.remove(e.key));
-                            save();
-                          },
-                          child: Text(s.deletePlaylist)),
+                        onPressed: () {
+                          Navigator.pop(c);
+                          setState(() => playlists.remove(e.key));
+                          save();
+                        },
+                        child: Text(s.deletePlaylist),
+                      ),
                     ]);
                   }),
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: 64,
-                            height: 64,
-                            decoration: BoxDecoration(
-                              gradient: p.grad,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Icon(Icons.queue_music,
-                                color: Colors.white, size: 32),
-                          ),
-                          const Spacer(),
-                          Text(e.key,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  color: p.text, fontWeight: FontWeight.w600)),
-                          Text(s.songs(e.value.length),
-                              style: TextStyle(color: p.sub)),
-                        ]),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(gradient: p.grad, borderRadius: BorderRadius.circular(12)),
+                        child: const Icon(Icons.queue_music, color: Colors.white, size: 32),
+                      ),
+                      const Spacer(),
+                      Text(e.key, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
+                      Text(s.songs(e.value.length), style: TextStyle(color: p.sub)),
+                    ]),
                   ),
                 ),
               ),
@@ -1607,13 +1408,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       list = list.where((f) => title(f).toLowerCase().contains(q)).toList();
     }
     if (sortBy == 'name') {
-      list.sort((a, b) =>
-          title(a).toLowerCase().compareTo(title(b).toLowerCase()));
+      list.sort((a, b) => title(a).toLowerCase().compareTo(title(b).toLowerCase()));
     } else if (sortBy == 'size') {
       list.sort((a, b) => b.lengthSync().compareTo(a.lengthSync()));
     } else {
-      list.sort(
-          (a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+      list.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
     }
     return list;
   }
@@ -1636,34 +1435,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     onPressed: () {
                       searchCtrl.clear();
                       setState(() => search = '');
-                    })
+                    },
+                  )
                 : null,
           ),
         ),
         const SizedBox(height: 8),
         Wrap(spacing: 8, children: [
-          for (final e in [
-            ('newest', s.sortNewest),
-            ('name', s.sortName),
-            ('size', s.sortSize),
-          ])
-            ChoiceChip(
-                label: Text(e.$2),
-                selected: sortBy == e.$1,
-                selectedColor: p.accent,
-                onSelected: (_) => setState(() => sortBy = e.$1)),
+          for (final e in [('newest', s.sortNewest), ('name', s.sortName), ('size', s.sortSize)])
+            ChoiceChip(label: Text(e.$2), selected: sortBy == e.$1, selectedColor: p.accent, onSelected: (_) => setState(() => sortBy = e.$1)),
         ]),
         const SizedBox(height: 8),
         if (lib.isEmpty) Text(s.plusHint, style: TextStyle(color: p.sub)),
-        OutlinedButton.icon(
-            onPressed: importSongs,
-            icon: const Icon(Icons.library_add),
-            label: Text(s.t('Phone songs serkka', 'Add songs from phone',
-                'போனில் உள்ள பாடல்களைச் சேர்'))),
-        TextButton.icon(
-            onPressed: findDuplicates,
-            icon: const Icon(Icons.content_copy),
-            label: const Text('Duplicates')),
+        OutlinedButton.icon(onPressed: importSongs, icon: const Icon(Icons.library_add), label: Text(s.t('Phone songs serkka', 'Add songs from phone', 'போனில் உள்ள பாடல்களைச் சேர்'))),
+        TextButton.icon(onPressed: findDuplicates, icon: const Icon(Icons.content_copy), label: const Text('Duplicates')),
         for (final f in lib) row(f),
       ];
     }
@@ -1673,12 +1458,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         grid(),
         const SizedBox(height: 12),
         OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-                foregroundColor: p.accent,
-                side: BorderSide(color: p.accent)),
-            onPressed: newPlaylist,
-            icon: const Icon(Icons.add),
-            label: Text(s.newPlaylist)),
+          style: OutlinedButton.styleFrom(foregroundColor: p.accent, side: BorderSide(color: p.accent)),
+          onPressed: newPlaylist,
+          icon: const Icon(Icons.add),
+          label: Text(s.newPlaylist),
+        ),
       ];
     }
     if (tab == 3) {
@@ -1687,87 +1471,60 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: Icon(Icons.person, color: p.accent),
-          title: Text(user.isEmpty ? s.notLoggedIn : user,
-              style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
-          subtitle: Text(s.filesPlaylists(files.length, playlists.length),
-              style: TextStyle(color: p.sub)),
+          title: Text(user.isEmpty ? s.notLoggedIn : user, style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
+          subtitle: Text(s.filesPlaylists(files.length, playlists.length), style: TextStyle(color: p.sub)),
         ),
-        if (user.isEmpty)
-          Text(s.loginToPersonalize,
-              style: TextStyle(color: p.sub, fontSize: 12)),
+        if (user.isEmpty) Text(s.loginToPersonalize, style: TextStyle(color: p.sub, fontSize: 12)),
         const SizedBox(height: 8),
         OutlinedButton(
-            style: OutlinedButton.styleFrom(
-                foregroundColor: p.accent,
-                side: BorderSide(color: p.accent)),
-            onPressed: user.isEmpty
-                ? login
-                : () {
-                    setState(() => user = '');
-                    save();
-                  },
-            child: Text(user.isEmpty ? s.login : s.logout)),
+          style: OutlinedButton.styleFrom(foregroundColor: p.accent, side: BorderSide(color: p.accent)),
+          onPressed: user.isEmpty
+              ? login
+              : () async {
+                  if (firebaseReady) {
+                    try {
+                      await FirebaseAuth.instance.signOut();
+                    } catch (_) {}
+                  }
+                  setState(() => user = '');
+                  save();
+                },
+          child: Text(user.isEmpty ? s.login : s.logout),
+        ),
       ];
     }
     final hour = DateTime.now().hour;
     final last = played.isEmpty ? null : played.first;
-    final shown = (played.isEmpty ? allFiles : played)
-        .where((f) => filter == 'All' || (filter == 'Audio') == isAudio(f))
-        .toList();
+    final shown = (played.isEmpty ? allFiles : played).where((f) => filter == 'All' || (filter == 'Audio') == isAudio(f)).toList();
     return [
       const SizedBox(height: 8),
       Row(children: [
         logo(40),
         const SizedBox(width: 10),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(s.greet(hour),
-                  style: TextStyle(color: p.sub, fontSize: 12)),
-              Text(s.hello(user),
-                  style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: p.text)),
-            ],
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.greet(hour), style: TextStyle(color: p.sub, fontSize: 12)),
+            Text(s.hello(user), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: p.text)),
+          ]),
         ),
       ]),
       const SizedBox(height: 16),
       if (last != null)
         Container(
-          decoration: BoxDecoration(
-            gradient: p.grad,
-            borderRadius: BorderRadius.circular(18),
-          ),
+          decoration: BoxDecoration(gradient: p.grad, borderRadius: BorderRadius.circular(18)),
           child: ListTile(
             contentPadding: const EdgeInsets.all(14),
             leading: art(last, 52),
-            title: Text(title(last),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    color: Colors.white, fontWeight: FontWeight.w700)),
-            subtitle: Text(s.recentlyPlayed,
-                style: const TextStyle(color: Colors.white70)),
-            trailing: const Icon(Icons.play_circle_fill,
-                color: Colors.white, size: 34),
+            title: Text(title(last), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            subtitle: Text(s.recentlyPlayed, style: const TextStyle(color: Colors.white70)),
+            trailing: const Icon(Icons.play_circle_fill, color: Colors.white, size: 34),
             onTap: () => play(last),
           ),
         ),
       const SizedBox(height: 12),
       Wrap(spacing: 8, children: [
-        for (final e in [
-          ('All', s.all),
-          ('Audio', s.audio),
-          ('Video', s.video),
-        ])
-          ChoiceChip(
-              label: Text(e.$2),
-              selected: filter == e.$1,
-              selectedColor: p.accent,
-              onSelected: (_) => setState(() => filter = e.$1)),
+        for (final e in [('All', s.all), ('Audio', s.audio), ('Video', s.video)])
+          ChoiceChip(label: Text(e.$2), selected: filter == e.$1, selectedColor: p.accent, onSelected: (_) => setState(() => filter = e.$1)),
       ]),
       heading(s.yourPlaylists),
       grid(),
@@ -1785,28 +1542,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       appBar: AppBar(
         backgroundColor: p.bg,
         centerTitle: true,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            logo(26),
-            const SizedBox(width: 8),
-            Text(s.title,
-                style: TextStyle(
-                    color: p.text,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800)),
-          ],
-        ),
-        leading: IconButton(
-            tooltip: s.settings,
-            onPressed: settings,
-            icon: Icon(Icons.settings_outlined, color: p.text)),
-        actions: [
-          IconButton(
-              tooltip: s.login,
-              onPressed: login,
-              icon: Icon(Icons.account_circle_outlined, color: p.text)),
-        ],
+        title: Row(mainAxisSize: MainAxisSize.min, children: [
+          logo(26),
+          const SizedBox(width: 8),
+          Text(s.title, style: TextStyle(color: p.text, fontSize: 18, fontWeight: FontWeight.w800)),
+        ]),
+        leading: IconButton(tooltip: s.settings, onPressed: settings, icon: Icon(Icons.settings_outlined, color: p.text)),
+        actions: [IconButton(tooltip: s.login, onPressed: login, icon: Icon(Icons.account_circle_outlined, color: p.text))],
       ),
       body: tab == 4
           ? PopScope(
@@ -1821,20 +1563,23 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               },
               child: WebViewWidget(controller: onAir!),
             )
-          : MovingBackground(
-              playing: player.playingStream,
-              hue: HSLColor.fromColor(p.accentDeep).hue,
-              strength: 0.22,
-              child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  children: page()),
+          : tab == 5
+              ? LiveMapTab(palette: p)
+              : MovingBackground(
+                  playing: player.playingStream,
+                  hue: HSLColor.fromColor(p.accentDeep).hue,
+                  strength: 0.22,
+                  child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), children: page()),
+                ),
+      floatingActionButton: (tab == 4 || tab == 5)
+          ? null
+          : FloatingActionButton(
+              backgroundColor: p.accentDeep,
+              foregroundColor: Colors.white,
+              tooltip: s.download,
+              onPressed: addLink,
+              child: const Icon(Icons.add),
             ),
-      floatingActionButton: tab == 4 ? null : FloatingActionButton(
-          backgroundColor: p.accentDeep,
-          foregroundColor: Colors.white,
-          tooltip: s.download,
-          onPressed: addLink,
-          child: const Icon(Icons.add)),
       bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
         if (now != null)
           Material(
@@ -1843,33 +1588,103 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             child: ListTile(
               onTap: fullPlayer,
               leading: art(now, 40),
-              title: Text(title(now),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
+              title: Text(title(now), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
               trailing: playButton(30),
             ),
           ),
         NavigationBar(
           backgroundColor: p.card,
           indicatorColor: p.accent.withValues(alpha: 0.25),
-          selectedIndex: const [0, 1, 4, 2, 3].indexOf(tab),
-          onDestinationSelected: (i) => openTab(const [0, 1, 4, 2, 3][i]),
+          selectedIndex: const [0, 1, 4, 5, 2, 3].indexOf(tab),
+          onDestinationSelected: (i) => openTab(const [0, 1, 4, 5, 2, 3][i]),
           destinations: [
-            NavigationDestination(
-                icon: const Icon(Icons.music_note), label: s.music),
-            NavigationDestination(
-                icon: const Icon(Icons.library_music), label: s.library),
-            const NavigationDestination(
-                icon: Icon(Icons.sensors), label: 'On-Air'),
-            NavigationDestination(
-                icon: const Icon(Icons.queue_music), label: s.playlist),
-            NavigationDestination(
-                icon: const Icon(Icons.person), label: s.me),
+            NavigationDestination(icon: const Icon(Icons.music_note), label: s.music),
+            NavigationDestination(icon: const Icon(Icons.library_music), label: s.library),
+            const NavigationDestination(icon: Icon(Icons.sensors), label: 'On-Air'),
+            NavigationDestination(icon: const Icon(Icons.map), label: s.map),
+            NavigationDestination(icon: const Icon(Icons.queue_music), label: s.playlist),
+            NavigationDestination(icon: const Icon(Icons.person), label: s.me),
           ],
         ),
       ]),
     );
+  }
+}
+
+// ── Google Maps + Geolocator Tab ──────────────────────────────
+class LiveMapTab extends StatefulWidget {
+  final Palette palette;
+  const LiveMapTab({super.key, required this.palette});
+
+  @override
+  State<LiveMapTab> createState() => _LiveMapTabState();
+}
+
+class _LiveMapTabState extends State<LiveMapTab> {
+  GoogleMapController? _ctrl;
+  LatLng _pos = const LatLng(13.0827, 80.2707);
+  String _status = 'Location loading...';
+
+  @override
+  void initState() {
+    super.initState();
+    _locate();
+  }
+
+  Future<void> _locate() async {
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        if (mounted) setState(() => _status = 'Location permission denied');
+        return;
+      }
+      final cur = await Geolocator.getCurrentPosition();
+      final next = LatLng(cur.latitude, cur.longitude);
+      if (!mounted) return;
+      setState(() {
+        _pos = next;
+        _status = '${cur.latitude.toStringAsFixed(4)}, ${cur.longitude.toStringAsFixed(4)}';
+      });
+      await _ctrl?.animateCamera(CameraUpdate.newLatLngZoom(next, 14));
+    } catch (_) {
+      if (mounted) setState(() => _status = 'Could not fetch location');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return Stack(children: [
+      GoogleMap(
+        initialCameraPosition: CameraPosition(target: _pos, zoom: 12),
+        myLocationEnabled: true,
+        myLocationButtonEnabled: false,
+        onMapCreated: (c) => _ctrl = c,
+        markers: {
+          Marker(markerId: const MarkerId('me'), position: _pos, infoWindow: const InfoWindow(title: 'You')),
+        },
+      ),
+      Positioned(
+        left: 16,
+        right: 16,
+        bottom: 16,
+        child: Card(
+          color: p.card,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(children: [
+              Icon(Icons.my_location, color: p.accent),
+              const SizedBox(width: 10),
+              Expanded(child: Text(_status, style: TextStyle(color: p.text))),
+              IconButton(onPressed: _locate, icon: Icon(Icons.refresh, color: p.accent)),
+            ]),
+          ),
+        ),
+      ),
+    ]);
   }
 }
 
@@ -1889,10 +1704,8 @@ class MovingBackground extends StatefulWidget {
   State<MovingBackground> createState() => _MovingBackgroundState();
 }
 
-class _MovingBackgroundState extends State<MovingBackground>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController move =
-      AnimationController(vsync: this, duration: const Duration(seconds: 12));
+class _MovingBackgroundState extends State<MovingBackground> with SingleTickerProviderStateMixin {
+  late final AnimationController move = AnimationController(vsync: this, duration: const Duration(seconds: 12));
   StreamSubscription<bool>? sub;
 
   @override
@@ -1950,8 +1763,7 @@ class Intro extends StatefulWidget {
 }
 
 class _IntroState extends State<Intro> with SingleTickerProviderStateMixin {
-  late final AnimationController run = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1800));
+  late final AnimationController run = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
 
   @override
   void initState() {
@@ -1967,9 +1779,7 @@ class _IntroState extends State<Intro> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
-  // value of one part of the timeline, from 0 to 1
-  double part(double from, double to) =>
-      Interval(from, to, curve: Curves.easeOutCubic).transform(run.value);
+  double part(double from, double to) => Interval(from, to, curve: Curves.easeOutCubic).transform(run.value);
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -1987,35 +1797,22 @@ class _IntroState extends State<Intro> with SingleTickerProviderStateMixin {
                     height: 104,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(30),
-                      gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF7C3AED), Color(0xFFF43F5E)]),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x807C3AED), blurRadius: 40)
-                      ],
+                      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF7C3AED), Color(0xFFF43F5E)]),
+                      boxShadow: const [BoxShadow(color: Color(0x807C3AED), blurRadius: 40)],
                     ),
-                    child: const Icon(Icons.music_note,
-                        color: Colors.white, size: 60),
+                    child: const Icon(Icons.music_note, color: Colors.white, size: 60),
                   ),
                 ),
               ),
               const SizedBox(height: 20),
               Opacity(
                 opacity: part(0.3, 0.65),
-                child: const Text('Aira Music',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5)),
+                child: const Text('Aira Music', style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.5)),
               ),
               const SizedBox(height: 8),
               Opacity(
                 opacity: part(0.55, 0.9),
-                child: const Text('by Abishkuna',
-                    style:
-                        TextStyle(color: Colors.white54, letterSpacing: 2)),
+                child: const Text('by Abishkuna', style: TextStyle(color: Colors.white54, letterSpacing: 2)),
               ),
             ]),
           ),
