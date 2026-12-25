@@ -29,7 +29,7 @@ jobs:
             "just_audio:^0.9.40" \
             "just_audio_background:^0.0.1-beta.17" \
             firebase_core firebase_auth cloud_firestore \
-            flutter_launcher_icons url_launcher
+            url_launcher
       - name: Firebase
         run: |
           if [ ! -f "google-services.json" ]; then echo "❌ missing google-services.json"; exit 1; fi
@@ -62,16 +62,17 @@ jobs:
           EOF
       - name: Icon
         run: |
-          cat >> pubspec.yaml <<'EOF'
-
-          flutter_launcher_icons:
-            android: true
-            ios: false
-            image_path: "assets/logo.png"
-            adaptive_icon_background: "#7C3AED"
-            adaptive_icon_foreground: "assets/logo.png"
+          python3 - <<'EOF'
+          from PIL import Image
+          import os
+          sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+          img = Image.open('assets/logo.png')
+          for k, v in sizes.items():
+              d = f'android/app/src/main/res/mipmap-{k}'
+              os.makedirs(d, exist_ok=True)
+              img.resize((v, v)).save(f'{d}/ic_launcher.png')
           EOF
-          dart run flutter_launcher_icons
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
       - name: Version & Perms
         run: |
           sed -i 's/^version: .*/version: 1.1.0+2/' pubspec.yaml
