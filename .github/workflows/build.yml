@@ -73,6 +73,16 @@ jobs:
       - name: Skip release lint (lint crashes on webview_flutter)
         run: |
           printf '\nallprojects {\n    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }\n}\n' >> android/build.gradle.kts
+      - name: Dark opening screen (no white flash)
+        run: |
+          R=android/app/src/main/res
+          for d in drawable drawable-v21; do
+            printf '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n<item><color android:color="#0F0F0F"/></item>\n</layer-list>\n' > $R/$d/launch_background.xml
+          done
+          for d in values-v31 values-night-v31; do
+            mkdir -p $R/$d
+            printf '<resources>\n<style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">\n<item name="android:windowSplashScreenBackground">#0F0F0F</item>\n</style>\n</resources>\n' > $R/$d/styles.xml
+          done
       - name: Analyze Dart Code
         run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
       - name: Build Release APK
