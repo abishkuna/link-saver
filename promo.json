@@ -1,11 +1,11 @@
 {
-  "active": true,
+  "active": false,
+  "dialog": false,
   "id": "promo-1",
-  "label": "New App",
-  "title": "My new app is out!",
-  "message": "Tap here to check it out and download.",
+  "label": "Ad",
+  "title": "Unga title inga",
+  "message": "Unga message inga",
   "button": "Open",
-  "url": "https://github.com/abishkuna",
-  "image": "",
-  "dialog": false
+  "url": "",
+  "image": ""
 }
