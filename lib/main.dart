@@ -161,13 +161,17 @@ class S {
 }
 
 // ── Purple Palette ────────────────────────────────────────────
+int accentIndex = 0;
+const accentLight = [Color(0xFF7C3AED), Color(0xFF0284C7), Color(0xFFEA580C), Color(0xFF059669), Color(0xFFE11D48)];
+const accentDark = [Color(0xFFB388FF), Color(0xFF38BDF8), Color(0xFFFB923C), Color(0xFF34D399), Color(0xFFF43F5E)];
+
 class Palette {
   final bool dark;
   Palette(this.dark);
   Color get bg => dark ? const Color(0xFF0F0D14) : const Color(0xFFF7F5FC);
   Color get card => dark ? const Color(0xFF1C1726) : const Color(0xFFFFFFFF);
-  Color get accent => dark ? const Color(0xFFB388FF) : const Color(0xFF7C3AED);
-  Color get accentDeep => const Color(0xFF7C3AED);
+  Color get accent => (dark ? accentDark : accentLight)[accentIndex % 5];
+  Color get accentDeep => accentLight[accentIndex % 5];
   Color get artBg => dark ? const Color(0xFF2B2040) : const Color(0xFFEDE7F6);
   Color get text => dark ? Colors.white : const Color(0xFF1A1325);
   Color get sub => dark ? Colors.white60 : Colors.black54;
@@ -241,6 +245,7 @@ class App extends StatefulWidget {
 class _AppState extends State<App> {
   String lang = 'tanglish';
   bool dark = true;
+  bool intro = true;
 
   void change(String l, bool d) => setState(() {
         lang = l;
@@ -264,7 +269,9 @@ class _AppState extends State<App> {
         appBarTheme: AppBarTheme(backgroundColor: p.bg, foregroundColor: p.text),
         cardTheme: CardThemeData(color: p.card),
       ),
-      home: Home(onChange: change, lang: lang, dark: dark),
+      home: intro
+          ? Intro(onDone: () => setState(() => intro = false))
+          : Home(onChange: change, lang: lang, dark: dark),
     );
   }
 }
@@ -336,17 +343,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     start();
     player.processingStateStream.listen((st) {
       if (st == ProcessingState.completed) {
-        if (sleepMinutes == -1) {
-          player.pause();
-          setState(() => sleepMinutes = 0);
-          return;
-        }
-        if (repeatMode == 2 && current != null) {
-          play(current!);
-        } else {
-          skip(1);
-        }
+        player.pause();
+        player.seek(Duration.zero);
+        if (sleepMinutes == -1) setState(() => sleepMinutes = 0);
       }
+    });
+    // follows track changes, including ones made from the lock screen
+    player.sequenceStateStream.listen((st) {
+      final item = st?.currentSource?.tag;
+      if (item is! MediaItem || item.id == current?.path) return;
+      final i = queue.indexWhere((x) => x.path == item.id);
+      if (i < 0 || !mounted) return;
+      if (sleepMinutes == -1) {
+        player.pause();
+        sleepMinutes = 0;
+      }
+      setState(() => current = queue[i]);
+      recent.remove(id(queue[i]));
+      recent.insert(0, id(queue[i]));
+      if (recent.length > 20) recent.removeLast();
+      save();
     });
     Future.delayed(const Duration(seconds: 3), () => _checkUpdate(silent: true));
     Future.delayed(const Duration(seconds: 1), _loadPromo);
@@ -635,6 +651,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       bgRunning = d['bgRunning'] ?? false;
       shuffle = d['shuffle'] ?? false;
       repeatMode = d['repeatMode'] ?? 0;
+      accentIndex = d['accent'] ?? 0;
       promoDismissed = d['promoDismissed'] ?? '';
       recent = List<String>.from(d['recent'] ?? []);
       playlists = (d['playlists'] as Map? ?? {})
@@ -656,6 +673,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'bgRunning': bgRunning,
       'shuffle': shuffle,
       'repeatMode': repeatMode,
+      'accent': accentIndex,
       'promoDismissed': promoDismissed,
       'lang': widget.lang,
       'dark': widget.dark,
@@ -790,6 +808,24 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
+  // Files of exactly the same size are very likely copies of one song
+  void findDuplicates() => sheet((c) {
+        final groups = <int, List<File>>{};
+        for (final f in allFiles) {
+          groups.putIfAbsent(f.lengthSync(), () => []).add(f);
+        }
+        final copies = [
+          for (final g in groups.values)
+            if (g.length > 1) ...g
+        ];
+        return Column(children: [
+          if (copies.isEmpty)
+            Text(s.t('Duplicate illa', 'No duplicates', 'நகல்கள் இல்லை'),
+                style: TextStyle(color: p.text)),
+          for (final f in copies) row(f),
+        ]);
+      });
+
   Future<void> download() async {
     final id = VideoId.parseVideoId(link.text.trim());
     if (id != null) return youtube(id);
@@ -861,48 +897,42 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       return;
     }
     queue = (from ?? allFiles).where(isAudio).toList();
+    var index = queue.indexWhere((x) => x.path == f.path);
+    if (index < 0) {
+      queue = [f];
+      index = 0;
+    }
     setState(() => current = f);
     try {
       await player.setAudioSource(
-        AudioSource.file(
-          f.path,
-          tag: MediaItem(
-            id: f.path,
-            title: title(f),
-            artist: 'Aira Music',
-          ),
-        ),
+        ConcatenatingAudioSource(children: [
+          for (final x in queue)
+            AudioSource.file(x.path,
+                tag: MediaItem(
+                    id: x.path, title: title(x), artist: 'Aira Music')),
+        ]),
+        initialIndex: index,
       );
+      await applyModes();
       player.play();
     } catch (_) {
       say(s.cantPlay);
     }
   }
 
+  Future<void> applyModes() async {
+    await player.setLoopMode(
+        const [LoopMode.off, LoopMode.all, LoopMode.one][repeatMode]);
+    if (shuffle) await player.shuffle();
+    await player.setShuffleModeEnabled(shuffle);
+  }
+
   void skip(int step) {
-    if (queue.isEmpty || current == null) return;
-    if (shuffle && queue.length > 1) {
-      final rnd = Random();
-      int next = rnd.nextInt(queue.length);
-      while (queue[next].path == current!.path) {
-        next = rnd.nextInt(queue.length);
-      }
-      play(queue[next], queue);
-      return;
+    if (step > 0) {
+      player.seekToNext();
+    } else {
+      player.seekToPrevious();
     }
-    final i = queue.indexWhere((f) => f.path == current!.path);
-    if (i < 0) return;
-    int nextIndex = i + step;
-    if (nextIndex >= queue.length) {
-      if (repeatMode == 0 && step > 0) {
-        player.pause();
-        return;
-      }
-      nextIndex = 0;
-    } else if (nextIndex < 0) {
-      nextIndex = queue.length - 1;
-    }
-    play(queue[nextIndex], queue);
   }
 
   Future<String?> ask(String heading, [String value = '']) {
@@ -1050,6 +1080,24 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             logo(36),
             const SizedBox(width: 10),
             Text(s.settings, style: Theme.of(c).textTheme.titleLarge),
+          ]),
+          const SizedBox(height: 16),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            for (var i = 0; i < 5; i++)
+              GestureDetector(
+                onTap: () {
+                  setState(() => accentIndex = i);
+                  widget.onChange(widget.lang, widget.dark);
+                  save();
+                },
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: accentLight[i],
+                  child: accentIndex == i
+                      ? const Icon(Icons.check, color: Colors.white)
+                      : null,
+                ),
+              ),
           ]),
           const SizedBox(height: 16),
           Text(s.language,
@@ -1303,89 +1351,157 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         },
       );
 
-  void fullPlayer() => sheet((c) {
-        final f = current;
-        if (f == null) return const SizedBox();
-        return Column(children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              IconButton(
-                tooltip: s.sleepTimer,
-                onPressed: sleepDialog,
-                icon: Icon(
-                  sleepMinutes != 0 ? Icons.timer : Icons.timer_outlined,
-                  color: sleepMinutes != 0 ? p.accent : p.sub,
-                ),
-              ),
-            ],
-          ),
-          art(f, 220),
-          const SizedBox(height: 16),
-          Text(title(f),
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              style: Theme.of(c)
-                  .textTheme
-                  .titleLarge
-                  ?.copyWith(color: p.text, fontWeight: FontWeight.w700)),
-          if (sleepMinutes > 0)
-            Text('Timer: $sleepMinutes min',
-                style: TextStyle(color: p.accent, fontSize: 12)),
-          if (sleepMinutes == -1)
-            Text(s.sleepEndSong,
-                style: TextStyle(color: p.accent, fontSize: 12)),
-          StreamBuilder<Duration>(
-            stream: player.positionStream,
-            builder: (c, snap) {
-              final max = (player.duration?.inMilliseconds ?? 1).toDouble();
-              final pos = (snap.data?.inMilliseconds ?? 0)
-                  .toDouble()
-                  .clamp(0.0, max);
-              return Slider(
-                  value: pos,
-                  max: max,
-                  activeColor: p.accent,
-                  onChanged: (v) =>
-                      player.seek(Duration(milliseconds: v.round())));
+  String clock(Duration d) =>
+      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  void toggleFavorite(File f) {
+    final list = playlists.putIfAbsent('Favorites', () => []);
+    setState(() {
+      if (!list.remove(id(f))) list.add(id(f));
+    });
+    save();
+  }
+
+  void showQueue() => sheet((c) => Column(children: [
+        for (var i = 0; i < queue.length; i++)
+          ListTile(
+            leading: Icon(
+                queue[i].path == current?.path
+                    ? Icons.graphic_eq
+                    : Icons.music_note,
+                color: p.accent),
+            title: Text(title(queue[i]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.text)),
+            onTap: () {
+              player.seek(Duration.zero, index: i);
+              player.play();
+              Navigator.pop(c);
             },
           ),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            IconButton(
-              tooltip: shuffle ? s.shuffleOn : s.shuffleOff,
-              color: shuffle ? p.accent : p.sub,
-              onPressed: () {
-                setState(() => shuffle = !shuffle);
-                save();
-              },
-              icon: const Icon(Icons.shuffle),
-            ),
-            IconButton(
-                iconSize: 36,
-                color: p.text,
-                onPressed: () => skip(-1),
-                icon: const Icon(Icons.skip_previous)),
-            playButton(60),
-            IconButton(
-                iconSize: 36,
-                color: p.text,
-                onPressed: () => skip(1),
-                icon: const Icon(Icons.skip_next)),
-            IconButton(
-              tooltip: repeatMode == 0
-                  ? s.repeatOff
-                  : (repeatMode == 1 ? s.repeatAll : s.repeatOne),
-              color: repeatMode == 0 ? p.sub : p.accent,
-              onPressed: () {
-                setState(() => repeatMode = (repeatMode + 1) % 3);
-                save();
-              },
-              icon: Icon(repeatMode == 2 ? Icons.repeat_one : Icons.repeat),
-            ),
+      ]));
+
+  Widget tool(IconData icon, VoidCallback onTap,
+          [bool on = false, double size = 28]) =>
+      IconButton(
+          iconSize: size,
+          color: on ? const Color(0xFFD8B4FE) : Colors.white,
+          onPressed: onTap,
+          icon: Icon(icon));
+
+  void fullPlayer() => Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ValueListenableBuilder<int>(
+          valueListenable: tick,
+          builder: (c, _, __) {
+            final f = current;
+            return Scaffold(
+              backgroundColor: const Color(0xFF0D0B14),
+              body: MovingBackground(
+                playing: player.playingStream,
+                hue: f == null ? 265 : (title(f).hashCode % 360).toDouble(),
+                child: SafeArea(
+                  child: f == null
+                      ? Center(child: tool(Icons.close, () => Navigator.pop(c)))
+                      : playerBody(c, f),
+                ),
+              ),
+            );
+          },
+        ),
+      ));
+
+  Widget playerBody(BuildContext c, File f) {
+    final liked = playlists['Favorites']?.contains(id(f)) ?? false;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(children: [
+        Row(children: [
+          tool(Icons.keyboard_arrow_down, () => Navigator.pop(c), false, 34),
+          const Spacer(),
+          tool(sleepMinutes != 0 ? Icons.timer : Icons.timer_outlined,
+              sleepDialog, sleepMinutes != 0),
+          tool(Icons.more_vert, () => more(f)),
+        ]),
+        const SizedBox(height: 16),
+        art(f, 260),
+        const SizedBox(height: 24),
+        Text(title(f),
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w600)),
+        const Text('Aira Music', style: TextStyle(color: Colors.white70)),
+        const SizedBox(height: 24),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          tool(Icons.queue_music, showQueue),
+          tool(liked ? Icons.favorite : Icons.favorite_border,
+              () => toggleFavorite(f), liked),
+          tool(Icons.add, () => more(f)),
+        ]),
+        StreamBuilder<Duration>(
+          stream: player.positionStream,
+          builder: (c, snap) {
+            final total = player.duration ?? Duration.zero;
+            final max = total.inMilliseconds > 0
+                ? total.inMilliseconds.toDouble()
+                : 1.0;
+            final now = snap.data ?? Duration.zero;
+            return Column(children: [
+              Slider(
+                  value: now.inMilliseconds.toDouble().clamp(0.0, max),
+                  max: max,
+                  activeColor: Colors.white,
+                  inactiveColor: Colors.white24,
+                  onChanged: (v) =>
+                      player.seek(Duration(milliseconds: v.round()))),
+              Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(clock(now),
+                        style: const TextStyle(color: Colors.white70)),
+                    Text(clock(total),
+                        style: const TextStyle(color: Colors.white70)),
+                  ]),
+            ]);
+          },
+        ),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          tool(Icons.shuffle, () {
+            setState(() => shuffle = !shuffle);
+            applyModes();
+            save();
+          }, shuffle),
+          tool(Icons.skip_previous, () => skip(-1), false, 40),
+          IconTheme(
+              data: const IconThemeData(color: Colors.white),
+              child: playButton(64)),
+          tool(Icons.skip_next, () => skip(1), false, 40),
+          tool(repeatMode == 2 ? Icons.repeat_one : Icons.repeat, () {
+            setState(() => repeatMode = (repeatMode + 1) % 3);
+            applyModes();
+            save();
+          }, repeatMode != 0),
+        ]),
+        StreamBuilder<double>(
+          stream: player.volumeStream,
+          builder: (c, snap) => Row(children: [
+            const Icon(Icons.volume_down, color: Colors.white70),
+            Expanded(
+                child: Slider(
+                    value: (snap.data ?? 1).clamp(0.0, 1.0),
+                    activeColor: Colors.white70,
+                    inactiveColor: Colors.white24,
+                    onChanged: player.setVolume)),
+            const Icon(Icons.volume_up, color: Colors.white70),
           ]),
-          const SizedBox(height: 8),
-        ]);
-      });
+        ),
+      ]),
+    );
+  }
 
   Widget row(File f, [List<File>? from]) {
     return ListTile(
@@ -1544,6 +1660,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             icon: const Icon(Icons.library_add),
             label: Text(s.t('Phone songs serkka', 'Add songs from phone',
                 'போனில் உள்ள பாடல்களைச் சேர்'))),
+        TextButton.icon(
+            onPressed: findDuplicates,
+            icon: const Icon(Icons.content_copy),
+            label: const Text('Duplicates')),
         for (final f in lib) row(f),
       ];
     }
@@ -1701,9 +1821,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               },
               child: WebViewWidget(controller: onAir!),
             )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              children: page()),
+          : MovingBackground(
+              playing: player.playingStream,
+              hue: HSLColor.fromColor(p.accentDeep).hue,
+              strength: 0.22,
+              child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                  children: page()),
+            ),
       floatingActionButton: tab == 4 ? null : FloatingActionButton(
           backgroundColor: p.accentDeep,
           foregroundColor: Colors.white,
@@ -1746,4 +1871,154 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ]),
     );
   }
+}
+
+// Soft colour blobs that drift slowly while a song is playing
+class MovingBackground extends StatefulWidget {
+  const MovingBackground(
+      {super.key,
+      required this.playing,
+      required this.hue,
+      this.strength = 0.65,
+      required this.child});
+  final Stream<bool> playing;
+  final double hue;
+  final double strength;
+  final Widget child;
+  @override
+  State<MovingBackground> createState() => _MovingBackgroundState();
+}
+
+class _MovingBackgroundState extends State<MovingBackground>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController move =
+      AnimationController(vsync: this, duration: const Duration(seconds: 12));
+  StreamSubscription<bool>? sub;
+
+  @override
+  void initState() {
+    super.initState();
+    sub = widget.playing.listen((on) {
+      if (on) {
+        move.repeat(reverse: true);
+      } else {
+        move.stop();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    sub?.cancel();
+    move.dispose();
+    super.dispose();
+  }
+
+  Widget blob(double x, double y, double hue) => Positioned.fill(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(center: Alignment(x, y), radius: 1.1, colors: [
+              HSLColor.fromAHSL(widget.strength, hue % 360, 0.7, 0.45).toColor(),
+              Colors.transparent,
+            ]),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        AnimatedBuilder(
+          animation: move,
+          builder: (_, __) {
+            final t = Curves.easeInOut.transform(move.value) * 2 - 1;
+            return Stack(children: [
+              blob(t, -0.6, widget.hue),
+              blob(-t, 0.7, widget.hue + 70),
+              blob(0.8, t, widget.hue - 60),
+            ]);
+          },
+        ),
+        Positioned.fill(child: widget.child),
+      ]);
+}
+
+class Intro extends StatefulWidget {
+  const Intro({super.key, required this.onDone});
+  final VoidCallback onDone;
+  @override
+  State<Intro> createState() => _IntroState();
+}
+
+class _IntroState extends State<Intro> with SingleTickerProviderStateMixin {
+  late final AnimationController run = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1800));
+
+  @override
+  void initState() {
+    super.initState();
+    run.forward().whenComplete(() {
+      if (mounted) widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    run.dispose();
+    super.dispose();
+  }
+
+  // value of one part of the timeline, from 0 to 1
+  double part(double from, double to) =>
+      Interval(from, to, curve: Curves.easeOutCubic).transform(run.value);
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xFF0F0F0F),
+        body: AnimatedBuilder(
+          animation: run,
+          builder: (_, __) => Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Opacity(
+                opacity: part(0, 0.3),
+                child: Transform.scale(
+                  scale: 0.7 + 0.3 * part(0, 0.45),
+                  child: Container(
+                    width: 104,
+                    height: 104,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(30),
+                      gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF7C3AED), Color(0xFFF43F5E)]),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x807C3AED), blurRadius: 40)
+                      ],
+                    ),
+                    child: const Icon(Icons.music_note,
+                        color: Colors.white, size: 60),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Opacity(
+                opacity: part(0.3, 0.65),
+                child: const Text('Aira Music',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5)),
+              ),
+              const SizedBox(height: 8),
+              Opacity(
+                opacity: part(0.55, 0.9),
+                child: const Text('by Abishkuna',
+                    style:
+                        TextStyle(color: Colors.white54, letterSpacing: 2)),
+              ),
+            ]),
+          ),
+        ),
+      );
 }
